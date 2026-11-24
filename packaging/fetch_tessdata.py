@@ -5,6 +5,8 @@ Tesseract 4.x of Ubuntu 20.04/22.04 runs the best models about 2.5x slower than 
 ones (and no more accurately), so the app switches to them there.
 """
 import sys
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -19,7 +21,16 @@ def fetch(repo, out):
         target = out / f"{lang}.traineddata"
         if not target.exists():
             print("downloading", repo, lang)
-            urllib.request.urlretrieve(URL.format(repo, lang), target)
+            for attempt in range(1, 7):     # GitHub's raw server sometimes answers 503/429
+                try:
+                    urllib.request.urlretrieve(URL.format(repo, lang), target)
+                    break
+                except (urllib.error.HTTPError, urllib.error.URLError) as e:
+                    target.unlink(missing_ok=True)
+                    if attempt == 6:
+                        raise
+                    print(f"  attempt {attempt} failed ({e}); retrying in {15 * attempt} s")
+                    time.sleep(15 * attempt)
     # pytesseract.image_to_data() asks Tesseract for the 'tsv' config
     (out / "configs" / "tsv").write_text("tessedit_create_tsv 1\n")
     (out / "configs" / "txt").write_text("tessedit_create_txt 1\n")
