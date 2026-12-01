@@ -82,11 +82,23 @@ their verses that way throughout.
 words) and prose such as prefaces and explanations (no heading, fewer than two numbered verses,
 long sentences). Anything that may still be a Kruti stays in, with the reason in Check.
 
-## Gatha Lines (second tab, new in 1.1.0)
+## Gatha Lines (second tab; one row per group since 1.2.0)
 
 A separate tool in the same app. It needs **no Excel**: it reads PDF books and writes
-**`Gatha_Results.xlsx`**, one row per gatha (stanza) of every Kruti it finds, with the gatha's
-**first and last line** as printed. Preface, book details, explanations and the tune (raga/dhal)
+**`Gatha_Results.xlsx`**, one row per group of gathas of every Kruti it finds, or one row per Kruti
+when it has one group. A group starts at a part heading (ढाल, दुहा, कलश …), a metre name (त्रोटक,
+हरिगीत …), or a tune line or sub-heading the numbering goes on across. A group of one gatha is
+rare: without its own heading it joins its neighbour, otherwise it is kept, and Check says so.
+
+**First Line** holds the whole first gatha, including a refrain (टेर / आंकणी) printed before it, and **Last Line** the whole last gatha, one printed line per row
+of text in the cell. **Gatha No.** is the range ("12 - 23") and **Total Gathas** counts that row's
+gathas. When OCR mixes stray letters of another script into a page, the page is read again with its
+own script alone: the Excel shows that cleaner text, while the first reading still decides where
+gathas start and end. PDFs set in the old Walkman-Chanakya 90x fonts are not OCR'd: their exact
+text is decoded (a page with an unknown character code is OCR'd instead). In both cases,
+highlights and comments added to the PDF are ignored.
+
+Preface, book details, explanations and the tune (raga/dhal)
 lines under a heading are left out; a Kruti interrupted by an explanation continues after it.
 Same languages and the same offline OCR as the first tab; feature 1's results are unchanged.
 
@@ -96,12 +108,14 @@ How found, Confidence, Check, Remarks.
 
 **Confidence** tells the reviewer which rows to check:
 
-- **High:** the book numbers this gatha, OCR quality is good, no warnings.
-- **Medium:** the gatha was split without a printed number (refrain, spacing, couplets), or one warning.
+- **High:** the book numbers the first and last gatha, OCR quality is good, no warnings.
+- **Medium:** the first or last gatha was split without a readable number, or one warning.
 - **Low:** split only by line count, low OCR quality, or several warnings (see *Check*).
 
-Accuracy, measured on 7 books the tool had never seen: about 74% of gathas found, 56% of first
-lines and 65% of last lines correct. It varies by book: clean modern prints score far higher
+Accuracy on random pages from 58 of the sample PDFs, scored once before any fix was made from
+them: 67% of first gathas and 56% of last gathas were right (1.1.0 rules on the same OCR: 61% and
+41%). Other pages of these books had been used for tuning, so new books can score lower. See
+tests/gatha_random/README.md. It varies by book: clean modern prints score far higher
 (up to 95%+), while mixed-language stotras, unnumbered puja couplets and old or damaged scans
 score lower. Gatha Lines drafts the rows for a reviewer: filter on *Confidence* and *Check*
 and review rows before using them. Two book pages printed side by side on one PDF page
@@ -129,5 +143,5 @@ Command line: `python gatha_finder.py --books ./books --out ./output`
 - **Manuscript or old-script pages** (handwritten, padimatra, heavily damaged) are not read reliably by any off-the-shelf OCR. Rows from such pages are marked "OCR Quality: Low".
 - **Splitting relies on verse numbers and headings.** Kruti printed without verse numbers or a type-word heading (e.g. a single unnumbered doha) are not detected.
 - **Titles are a first draft.** They may include a raga/dhal line or miss a title placed below verse 1, and always need a reviewer's check.
-- **Gatha Lines is a first release.** Kruti in old or poor scans are often missed or merged; check rows marked Medium/Low.
+- **Gatha Lines drafts rows for a reviewer.** Kruti in old or poor scans are often missed, merged or split in the wrong place, and songs without gatha numbers can be missed. Check every row; High rows can be wrong too.
 - **One book = one PDF.** If a book is split across several PDFs, a Kruti crossing the split is listed in both parts.

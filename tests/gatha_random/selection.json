@@ -1,0 +1,817 @@
+[
+ {
+  "id": "V00",
+  "file": "kruti-samples-extra/anandghan_stavanavali_guj.pdf",
+  "pages": 20,
+  "windows": [],
+  "judge": []
+ },
+ {
+  "id": "V01",
+  "file": "kruti-samples-extra/atmanand_stavanavali_1917_hin.pdf",
+  "pages": 310,
+  "windows": [
+   73,
+   160,
+   92
+  ],
+  "judge": [
+   76,
+   77
+  ]
+ },
+ {
+  "id": "V02",
+  "file": "kruti-samples-extra/jain_gun_madhur_stavanavali_guj.pdf",
+  "pages": 36,
+  "windows": [
+   21,
+   2,
+   29
+  ],
+  "judge": [
+   24,
+   25
+  ]
+ },
+ {
+  "id": "V03",
+  "file": "kruti-samples-extra/jain_lavani_sangrah_1923_hin.pdf",
+  "pages": 200,
+  "windows": [
+   18,
+   37,
+   106
+  ],
+  "judge": [
+   21,
+   22
+  ]
+ },
+ {
+  "id": "V04",
+  "file": "kruti-samples-extra/jain_stavan_sazzayamala_guj.pdf",
+  "pages": 84,
+  "windows": [
+   9,
+   53,
+   76
+  ],
+  "judge": [
+   12,
+   13
+  ]
+ },
+ {
+  "id": "V05",
+  "file": "kruti-samples-extra/round4/R4_ADHBHAJAN.pdf",
+  "pages": 116,
+  "windows": [
+   5,
+   88,
+   52
+  ],
+  "judge": [
+   8,
+   9
+  ]
+ },
+ {
+  "id": "V06",
+  "file": "kruti-samples-extra/round4/R4_ARCHANA.pdf",
+  "pages": 33,
+  "windows": [
+   26,
+   17
+  ],
+  "judge": [
+   29,
+   30
+  ]
+ },
+ {
+  "id": "V07",
+  "file": "kruti-samples-extra/round4/R4_BHAKTAMAR_GUJ.pdf",
+  "pages": 34,
+  "windows": [
+   20
+  ],
+  "judge": [
+   23,
+   24
+  ]
+ },
+ {
+  "id": "V08",
+  "file": "kruti-samples-extra/round4/R4_BHAKTISAROVAR.pdf",
+  "pages": 98,
+  "windows": [
+   39,
+   88,
+   67
+  ],
+  "judge": [
+   42,
+   43
+  ]
+ },
+ {
+  "id": "V09",
+  "file": "kruti-samples-extra/round4/R4_BHEDGNAAN.pdf",
+  "pages": 210,
+  "windows": [
+   173,
+   160,
+   102
+  ],
+  "judge": [
+   176,
+   177
+  ]
+ },
+ {
+  "id": "V10",
+  "file": "kruti-samples-extra/round4/R4_GEETANJALI.pdf",
+  "pages": 223,
+  "windows": [
+   171,
+   159,
+   82
+  ],
+  "judge": [
+   174,
+   175
+  ]
+ },
+ {
+  "id": "V11",
+  "file": "kruti-samples-extra/round4/R4_MANGALARCHANA.pdf",
+  "pages": 262,
+  "windows": [
+   119,
+   152,
+   204
+  ],
+  "judge": [
+   122,
+   123
+  ]
+ },
+ {
+  "id": "V12",
+  "file": "kruti-samples-extra/round4/R4_RAJPAD.pdf",
+  "pages": 97,
+  "windows": [
+   31,
+   72,
+   61
+  ],
+  "judge": [
+   34,
+   35
+  ]
+ },
+ {
+  "id": "V13",
+  "file": "kruti-samples-extra/round4/R4_RUSHIRAJPADO.pdf",
+  "pages": 38,
+  "windows": [
+   29,
+   15
+  ],
+  "judge": [
+   32,
+   33
+  ]
+ },
+ {
+  "id": "V14",
+  "file": "kruti-samples-extra/round4/R4_SHIVSTOTRA.pdf",
+  "pages": 260,
+  "windows": [
+   202,
+   220,
+   86
+  ],
+  "judge": [
+   205,
+   206
+  ]
+ },
+ {
+  "id": "V15",
+  "file": "kruti-samples-extra/round4/R4_STOTRATRAIEE.pdf",
+  "pages": 138,
+  "windows": [
+   57,
+   41,
+   98
+  ],
+  "judge": [
+   60,
+   61
+  ]
+ },
+ {
+  "id": "V16",
+  "file": "kruti-samples-extra/round5/R5_MAHAVIRNAAM.pdf",
+  "pages": 264,
+  "windows": [
+   9,
+   135,
+   207
+  ],
+  "judge": [
+   12,
+   13
+  ]
+ },
+ {
+  "id": "V17",
+  "file": "kruti-samples-extra/round6/R6_BHAJANMALA.pdf",
+  "pages": 36,
+  "windows": [
+   21,
+   12,
+   29
+  ],
+  "judge": [
+   24,
+   25
+  ]
+ },
+ {
+  "id": "V18",
+  "file": "kruti-samples-extra/round6/R6_CHOVISIPOOJA.pdf",
+  "pages": 177,
+  "windows": [
+   143,
+   31,
+   20
+  ],
+  "judge": [
+   146,
+   147
+  ]
+ },
+ {
+  "id": "V19",
+  "file": "kruti-samples-extra/round6/R6_DASHLAKSHAN.pdf",
+  "pages": 76,
+  "windows": [
+   50,
+   42,
+   61
+  ],
+  "judge": [
+   53,
+   54
+  ]
+ },
+ {
+  "id": "V20",
+  "file": "kruti-samples-extra/round6/R6_DHYANATVILAS.pdf",
+  "pages": 272,
+  "windows": [
+   257,
+   83,
+   205
+  ],
+  "judge": [
+   260,
+   261
+  ]
+ },
+ {
+  "id": "V21",
+  "file": "kruti-samples-extra/round6/R6_PANCHSTOTRA_GUJ.pdf",
+  "pages": 118,
+  "windows": [
+   102,
+   68,
+   24
+  ],
+  "judge": [
+   105,
+   106
+  ]
+ },
+ {
+  "id": "V22",
+  "file": "kruti-samples-extra/round6/R6_PUJANJALI.pdf",
+  "pages": 240,
+  "windows": [
+   54,
+   163,
+   45
+  ],
+  "judge": [
+   57,
+   58
+  ]
+ },
+ {
+  "id": "V23",
+  "file": "kruti-samples-extra/round6/R6_VAIRAGYAPATH.pdf",
+  "pages": 75,
+  "windows": [
+   60,
+   35,
+   52
+  ],
+  "judge": [
+   63,
+   64
+  ]
+ },
+ {
+  "id": "V24",
+  "file": "kruti-samples-extra/shravak_stavan_sangrah_bhag2_hin.pdf",
+  "pages": 400,
+  "windows": [
+   224,
+   244,
+   120
+  ],
+  "judge": [
+   227,
+   228
+  ]
+ },
+ {
+  "id": "V25",
+  "file": "kruti-samples-extra/stavanavali_1960_hin.pdf",
+  "pages": 198,
+  "windows": [
+   157,
+   181,
+   33
+  ],
+  "judge": [
+   160,
+   161
+  ]
+ },
+ {
+  "id": "V26",
+  "file": "kruti-samples-extra/stuti_vidya_samantabhadra_commentary_hin.pdf",
+  "pages": 208,
+  "windows": [
+   155,
+   90,
+   144
+  ],
+  "judge": [
+   158,
+   159
+  ]
+ },
+ {
+  "id": "V27",
+  "file": "kruti-samples/B002198_Sajjan_Sanmitra_yane_Ekadash_Mahanidhi_004503_सज्जनसन्मित्र याने एकादशमहानिधी.pdf",
+  "pages": 1262,
+  "windows": [
+   94,
+   495,
+   691
+  ],
+  "judge": [
+   97,
+   98
+  ]
+ },
+ {
+  "id": "V28",
+  "file": "kruti-samples/B002637_abhay_ratna_sara_020001_hr3.pdf",
+  "pages": 788,
+  "windows": [
+   119,
+   668,
+   81
+  ],
+  "judge": [
+   122,
+   123
+  ]
+ },
+ {
+  "id": "V29",
+  "file": "kruti-samples/B004897_mahamani_chintamani_guru_gautam_swami_032491_std.pdf",
+  "pages": 854,
+  "windows": [
+   558,
+   805,
+   730
+  ],
+  "judge": [
+   561,
+   562
+  ]
+ },
+ {
+  "id": "V30",
+  "file": "kruti-samples/B007712_Jain-lavani.pdf",
+  "pages": 115,
+  "windows": [
+   108,
+   90,
+   59
+  ],
+  "judge": [
+   111,
+   112
+  ]
+ },
+ {
+  "id": "V31",
+  "file": "kruti-samples/B016768_navpad_manjusha_022757_hr6.pdf",
+  "pages": 614,
+  "windows": [
+   561,
+   200,
+   373
+  ],
+  "judge": [
+   564,
+   565
+  ]
+ },
+ {
+  "id": "V32",
+  "file": "kruti-samples/B017945_Navapadamaya-Shrisiddchakradhan-vidhi.pdf",
+  "pages": 400,
+  "windows": [
+   53,
+   200,
+   288
+  ],
+  "judge": [
+   56,
+   57
+  ]
+ },
+ {
+  "id": "V33",
+  "file": "kruti-samples/B017945_navpadmay_siddhachakra_aradhan_vidhi_022958_hr6.pdf",
+  "pages": 416,
+  "windows": [
+   294,
+   59,
+   242
+  ],
+  "judge": [
+   297,
+   298
+  ]
+ },
+ {
+  "id": "V34",
+  "file": "kruti-samples/B018723_sazzay_sarita_023239_std.pdf",
+  "pages": 766,
+  "windows": [
+   251,
+   294,
+   581
+  ],
+  "judge": [
+   254,
+   255
+  ]
+ },
+ {
+  "id": "V35",
+  "file": "kruti-samples/B018952_prachin_chaityavandan_stuti_stavan_parv_tithi_dhalo_032195_std (1).pdf",
+  "pages": 634,
+  "windows": [
+   605,
+   481,
+   217
+  ],
+  "judge": [
+   608,
+   609
+  ]
+ },
+ {
+  "id": "V36",
+  "file": "kruti-samples/B019948_mahetab_kumari_jinendra_prasad_varnan_tatha_prachin_jain_sahitya_sangraha_007169_hr6.pdf",
+  "pages": 268,
+  "windows": [
+   260,
+   198,
+   209
+  ],
+  "judge": [
+   263,
+   264
+  ]
+ },
+ {
+  "id": "V37",
+  "file": "kruti-samples/B019985_Jain-Ratnasaar.pdf",
+  "pages": 768,
+  "windows": [
+   479,
+   244,
+   292
+  ],
+  "judge": [
+   482,
+   483
+  ]
+ },
+ {
+  "id": "V38",
+  "file": "kruti-samples/B019985_Jain_Ratnasara_009719_जैन रत्नसार_Duplicate.pdf",
+  "pages": 765,
+  "windows": [
+   106,
+   197,
+   669
+  ],
+  "judge": [
+   109,
+   110
+  ]
+ },
+ {
+  "id": "V39",
+  "file": "kruti-samples/B020983_bhadrankar_jin_gun_stavan_manjari_020096_hr3.pdf",
+  "pages": 678,
+  "windows": [
+   209,
+   123,
+   546
+  ],
+  "judge": [
+   212,
+   213
+  ]
+ },
+ {
+  "id": "V40",
+  "file": "kruti-samples/B021879_sazzay_sagar_part_01_034187_hr6.pdf",
+  "pages": 536,
+  "windows": [
+   490,
+   12,
+   352
+  ],
+  "judge": [
+   493,
+   494
+  ]
+ },
+ {
+  "id": "V41",
+  "file": "kruti-samples/B024736_ratnasagar_mohan_gun_mala_032083_std.pdf",
+  "pages": 846,
+  "windows": [
+   201,
+   472,
+   812
+  ],
+  "judge": [
+   204,
+   205
+  ]
+ },
+ {
+  "id": "V42",
+  "file": "kruti-samples/B035022_Ud_Jare_Panchi_Mahavirdeh_Mai_150dpi.pdf",
+  "pages": 263,
+  "windows": [
+   20,
+   205,
+   184
+  ],
+  "judge": [
+   23,
+   24
+  ]
+ },
+ {
+  "id": "V43",
+  "file": "kruti-samples/B036805_sazzay_sagar_part_04_034190_hr6.pdf",
+  "pages": 658,
+  "windows": [
+   92,
+   361,
+   392
+  ],
+  "judge": [
+   95,
+   96
+  ]
+ },
+ {
+  "id": "V44",
+  "file": "kruti-samples/B039544_Prachin_Sazzaya_Mahodadhi_Part_1_004614_प्राचीन सज्झाय महोदधि भाग-1 सचित्र.pdf",
+  "pages": 588,
+  "windows": [
+   507,
+   531,
+   363
+  ],
+  "judge": [
+   510,
+   511
+  ]
+ },
+ {
+  "id": "V45",
+  "file": "kruti-samples/B041178_bruhat_stavanavali_020135_hB0478r3.pdf",
+  "pages": 345,
+  "windows": [
+   72,
+   338,
+   111
+  ],
+  "judge": [
+   75,
+   76
+  ]
+ },
+ {
+  "id": "V46",
+  "file": "kruti-samples/B050778_sazzay_sagar_part_02_034188_hr6.pdf",
+  "pages": 684,
+  "windows": [
+   260,
+   98,
+   110
+  ],
+  "judge": [
+   263,
+   264
+  ]
+ },
+ {
+  "id": "V47",
+  "file": "kruti-samples/B052034_kshama_kalyan_kruti_sangrah_part_01_035994_data.pdf",
+  "pages": 194,
+  "windows": [
+   92,
+   17,
+   185
+  ],
+  "judge": [
+   95,
+   96
+  ]
+ },
+ {
+  "id": "V48",
+  "file": "kruti-samples/S002803_stavanavali_003687_hr.pdf",
+  "pages": 162,
+  "windows": [
+   143,
+   39,
+   6
+  ],
+  "judge": [
+   146,
+   147
+  ]
+ },
+ {
+  "id": "V49",
+  "file": "kruti-samples/S008673_parmatma_bhakti_prakash_032190_hr6.pdf",
+  "pages": 418,
+  "windows": [
+   247,
+   391,
+   307
+  ],
+  "judge": [
+   250,
+   251
+  ]
+ },
+ {
+  "id": "V50",
+  "file": "kruti-samples/S008752_chaityavandan_mala_005133_hr.pdf",
+  "pages": 362,
+  "windows": [
+   291,
+   242,
+   320
+  ],
+  "judge": [
+   294,
+   295
+  ]
+ },
+ {
+  "id": "V51",
+  "file": "kruti-samples/S022020_Shri-Jain.pdf",
+  "pages": 172,
+  "windows": [
+   151,
+   141,
+   5
+  ],
+  "judge": [
+   154,
+   155
+  ]
+ },
+ {
+  "id": "V52",
+  "file": "kruti-samples/S025043_chaityavandan_stuti_stavanadi_sangraha_part_01_020137_hr3.pdf",
+  "pages": 539,
+  "windows": [
+   459,
+   99,
+   254
+  ],
+  "judge": [
+   462,
+   463
+  ]
+ },
+ {
+  "id": "V53",
+  "file": "kruti-samples/S027836_chaityavandan_parvamala_003634_h_r.pdf",
+  "pages": 98,
+  "windows": [
+   50,
+   16,
+   91
+  ],
+  "judge": [
+   53,
+   54
+  ]
+ },
+ {
+  "id": "V54",
+  "file": "kruti-samples/S037822_Jay_Jay_Parshwa_Jinanda-Part-1.pdf",
+  "pages": 188,
+  "windows": [
+   102,
+   111,
+   64
+  ],
+  "judge": [
+   105,
+   106
+  ]
+ },
+ {
+  "id": "V55",
+  "file": "kruti-samples/S037974_chaityavandan_chauvisi_003635_hr.pdf",
+  "pages": 110,
+  "windows": [
+   83,
+   59,
+   100
+  ],
+  "judge": [
+   86,
+   87
+  ]
+ },
+ {
+  "id": "V56",
+  "file": "test-results/B000505_book.pdf",
+  "pages": 295,
+  "windows": [
+   66,
+   106,
+   91
+  ],
+  "judge": [
+   69,
+   70
+  ]
+ },
+ {
+  "id": "V57",
+  "file": "test-results/B002637_book.pdf",
+  "pages": 788,
+  "windows": [
+   83,
+   244,
+   407
+  ],
+  "judge": [
+   86,
+   87
+  ]
+ },
+ {
+  "id": "V58",
+  "file": "test-results/B052034_book.pdf",
+  "pages": 194,
+  "windows": [
+   38,
+   112,
+   49
+  ],
+  "judge": [
+   41,
+   42
+  ]
+ }
+]

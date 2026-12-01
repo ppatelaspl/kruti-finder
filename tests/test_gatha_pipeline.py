@@ -67,7 +67,7 @@ def test_run_writes_excel_and_counts(books, tmp_path):
     assert (res.books, res.krutis, res.gathas, res.skipped) == (1, 2, 5, [])
     assert Path(res.results_path).name == "Gatha_Results.xlsx"
     rows = list(load_workbook(res.results_path).active.iter_rows(values_only=True))
-    assert len(rows) == 6 and rows[1][3] == "शांतिनाथ स्तवन"
+    assert len(rows) == 3 and rows[1][3] == "शांतिनाथ स्तवन"      # one row per Kruti
     assert seen[-1] == ("Done", 2, 5)
 
 

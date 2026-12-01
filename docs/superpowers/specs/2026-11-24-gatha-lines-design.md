@@ -1,5 +1,9 @@
 # Gatha Lines: second option in Kruti Finder (design)
 
+> **Changed in v1.2.0 (2026-12-01):** the Excel has one row per group (ढाल, दुहा …), or per Kruti
+> without groups, with the whole first and last gatha. This replaces "one row per gatha" below;
+> see the README.
+
 Date: 2026-11-24 · Base: v1.0.9 (the version the customer has)
 
 ## Intent

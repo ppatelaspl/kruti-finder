@@ -19,7 +19,12 @@ from dataclasses import dataclass, field
 NUMBERED, INFERRED = "Numbered verse", "Number inferred (OCR garbled)"
 BY_GAP, BY_COUNT = "No number - gap", "No number - line count"
 
+_SONG_SERIAL = re.compile(r"^\W*\d{1,4}\s*[.)]")      # "१४. सुन ज्ञानी …": a song opens here
+MAX_REFRAIN_LINES = 1        # lines of a refrain before the one with its marker (टेर): with
+                             # more, a gatha whose number OCR lost may be among them
+
 C_NO_HEADING, C_LOW_OCR, C_INFERRED = "no heading", "low OCR", "inferred break"
+C_ONE_GATHA, C_JOINED = "one-gatha group", "one-gatha group joined"
 C_ONE_LINE, C_LONG, C_PAGES, C_PROSE = "one-line gatha", "long gatha", "crosses pages", "next to prose"
 
 
@@ -35,6 +40,24 @@ class Gatha:
     source: str              # "Text layer" / "OCR" / "Text layer + OCR"
     checks: list = field(default_factory=list)
     lines: int = 1           # printed lines (pieces) in the gatha
+    full: str = ""           # every printed line of the gatha, one per line
+    part_no: int = 0         # which part of the Kruti it is in (two parts may share a label)
+
+
+@dataclass
+class Span:
+    """One row of the Excel: a part (ढाल) of a Kruti, or the whole Kruti when it has none."""
+    part: str
+    first_no: str
+    last_no: str
+    total: int               # gathas in the span
+    first: str               # the whole first gatha, with a refrain printed before it
+    last: str                # the whole last gatha
+    pages: tuple             # (page the first gatha starts on, page the last one ends on)
+    how: str
+    conf: float
+    source: str
+    checks: list = field(default_factory=list)
 
 
 @dataclass
@@ -51,6 +74,10 @@ class _Piece:
     text: str
     number: object = None    # verse number at its end (None = garbled mark)
     marked: bool = False     # ends at a verse mark
+    refrain: bool = False    # last line of a refrain (… ।।टेर।।): ends no gatha
+    loose: bool = False      # a refrain after a gatha: left out, unless a new Kruti starts with it
+    tail: str = ""           # refrain cue printed after the number ("मो.")
+    alt: str = ""            # second reading of the whole line, cue included
 
 
 @dataclass
@@ -62,7 +89,55 @@ class _Unit:
     commentary: bool = False       # its prose includes explanation openers (अर्थ--)
 
 
-def confidence(g: Gatha, low_ocr: float) -> str:
+_HOW_RANK = (NUMBERED, INFERRED, BY_GAP, BY_COUNT)
+
+
+def spans(k: GKruti) -> list:
+    """The first and last gatha of each part of a Kruti, as the customer marks them."""
+    groups = []
+    for g in k.gathas:
+        if groups and groups[-1][-1].part_no == g.part_no:
+            groups[-1].append(g)
+        else:
+            groups.append([g])
+    joined = set()
+    i = 1
+    while i < len(groups):              # a label above every gatha (ढाल 1, ढाल 2 …): one group
+        a, b = groups[i - 1], groups[i]
+        if (len(b) == 1 and (len(a) == 1 or id(a) in joined) and a[0].part == b[0].part
+                and b[0].no.isdigit() and a[-1].no.isdigit() and int(b[0].no) == int(a[-1].no) + 1):
+            groups[i - 1:i + 1] = [a + b]
+            joined.discard(id(a))
+            joined.add(id(groups[i - 1]))
+            continue
+        i += 1
+    i = 0
+    while len(groups) > 1 and i < len(groups):      # a group of one gatha is rare: without a
+        if len(groups[i]) == 1 and not groups[i][0].part:        # heading it is a wrong split
+            j = i - 1 if i else 1
+            whole = groups[j] + groups[i] if i else groups[i] + groups[j]
+            groups[min(i, j):max(i, j) + 1] = [whole]
+            joined.add(id(whole))
+            i = max(0, i - 1)
+            continue
+        i += 1
+    many = len(groups) > 1
+    out = []
+    for gs in groups:
+        a, b = gs[0], gs[-1]
+        checks = list(dict.fromkeys(a.checks + b.checks))
+        if id(gs) in joined:
+            checks.append(C_JOINED)
+        elif many and len(gs) == 1:
+            checks.append(C_ONE_GATHA)
+        source = a.source if a.source == b.source else "Text layer + OCR"
+        out.append(Span(a.part or b.part, a.no, b.no, len(gs), a.full or f"{a.first}\n{a.last}",
+                        b.full or f"{b.first}\n{b.last}", (a.pages[0], b.pages[1]),
+                        max(a.how, b.how, key=_HOW_RANK.index), min(a.conf, b.conf), source, checks))
+    return out
+
+
+def confidence(g, low_ocr: float) -> str:
     if g.how == BY_COUNT or g.conf < low_ocr or len(g.checks) >= 2:
         return "Low"
     if g.how != NUMBERED or g.checks:
@@ -71,33 +146,53 @@ def confidence(g: Gatha, low_ocr: float) -> str:
 
 
 # ---------------------------------------------------------------- phase A: Kruti units
+def _closing_word(before, text: str) -> bool:
+    """"॥ ५ ॥ इति ॥", "॥ ६ ॥ इति पदम् ॥": the work's closing words after its last number.
+    A gatha can start with इति too ("इति भीति ने रोग शोक, …"): it has a comma, or is longer."""
+    from .gatha_lines import mark_text
+    words = mark_text(text).strip(" ।॥|").split()
+    return (before.number is not None and bool(words) and words[0].strip("।॥|") == "इति"
+            and len(words) <= 6 and not re.search(r"[,;]", text))
+
+
 def _pieces(t) -> list:
     """A verse line cut at its verse marks. A line ending in a refrain cue (… મનડુ'૦)
     whose number was lost still ends its gatha."""
-    from .gatha_lines import _REFRAIN_CUE, _core
+    from .gatha_lines import _REFRAIN_CUE, _core, ends_with_refrain_marker
+    if not t.marks and ends_with_refrain_marker(t.text):
+        return [_Piece(t, t.text.strip(), refrain=True, alt=t.alt)]
     core = _core(t.light)
     cue = _REFRAIN_CUE.search(core)
     before = core[:cue.start()].rstrip() if cue else ""
-    ends = bool(cue) and not before.endswith((",", ";"))     # "…सिरदार; ऐसें०" is a half-line
+    ends = bool(cue) and not t.exact and not before.endswith((",", ";"))     # "…सिरदार; ऐसें०" is a half-line
     marks = t.marks or ([(len(t.text), None)] if ends else [])
     from .gatha_lines import _is_cue_line, light_normalize
     out, start = [], 0
     for end, number in marks:
         piece = t.text[start:end].strip()
-        if piece and number is None and out and _is_cue_line(light_normalize(piece)):
+        if piece and number is None and out and (
+                _is_cue_line(light_normalize(piece)) or _closing_word(out[-1], piece)):
+            out[-1].tail = f"{out[-1].tail} {piece}".strip()
             start = end                    # "॥१ ॥जगमे . ।": the refrain cue after the number
             continue
         if piece:                          # a mark alone ("४।।") still closes its gatha
             out.append(_Piece(t, piece, number, True))
         start = end
     rest = t.text[start:].lstrip(" ।॥|").strip()
-    if rest and any(c.isalpha() for c in rest) and not (out and _is_cue_line(light_normalize(rest))):
-        out.append(_Piece(t, rest))
+    if rest and any(c.isalpha() for c in rest):
+        if out and (_is_cue_line(light_normalize(rest)) or _closing_word(out[-1], rest)
+                    or out[-1].number is not None and re.fullmatch(r"\([^()]*\)[\s.।॥]*", rest)):
+            out[-1].tail = f"{out[-1].tail} {rest}".strip()
+        else:
+            out.append(_Piece(t, rest))
+    if len(out) == 1:                      # a line shared by two gathas cannot be cut in alt
+        out[0].alt = t.alt
     return out
 
 
 def _units(lines, cfg) -> list:
-    from .gatha_lines import explanation_opener
+    from .gatha_lines import explanation_opener, is_refrain_label, mark_text, names_kruti
+    from .normalize import key_only
     opener = explanation_opener(cfg)
     units, cur = [], _Unit()
     title_open = False                     # consecutive heading lines make one title
@@ -126,13 +221,39 @@ def _units(lines, cfg) -> list:
                 break
         return nums
 
-    for t in lines:
+    def counts_on(i):
+        """Do the numbers after line i go on from the last one? Two readable numbers
+        must say so: one alone may be a misread 1."""
+        if last_no < 2:
+            return False
+        nums = []
+        for u in lines[i + 1:]:
+            if nums and u.kind in ("heading", "part", "tune", "list"):
+                break
+            if u.kind == "verse":
+                nums += [n for _, n in u.marks]
+            if len(nums) >= 4:
+                break
+        return sum(n == last_no + 1 + j for j, n in enumerate(nums)) >= 2
+
+    def new_group(label):
+        nonlocal pending_start, part_label, part_since
+        cur.items.append(("part", label))
+        pending_start, part_label, part_since = len(cur.items), "", False
+
+    title_keys = [key_only(w) for w in cfg["title_keywords"] if key_only(w)]
+    for i, t in enumerate(lines):
+        if t.kind == "heading" and not title_open and pending_start == len(cur.items) and not (
+                names_kruti(t.light, title_keys)) and counts_on(i):
+            new_group((t.alt or t.text).strip())        # a sub-heading: the numbers go on
+            prose_from = None
+            continue
         if t.kind == "heading":
             if title_open:
-                cur.title = f"{cur.title} {t.text.strip()}".strip()
+                cur.title = f"{cur.title} {(t.alt or t.text).strip()}".strip()
             else:
                 close()
-                cur.title = t.text.strip()
+                cur.title = (t.alt or t.text).strip()
                 title_open = True
                 cur.prose_before = False
             prose_from = None
@@ -142,7 +263,7 @@ def _units(lines, cfg) -> list:
             title_open = False
             continue
         if t.kind == "part":
-            part_label = t.text.strip(" ।॥|:-")
+            part_label = (t.alt or t.text).strip(" ।॥|:-")
             cur.items.append(("part", part_label))
             part_since, title_open, last_no = True, False, 0
             pending_start = len(cur.items)
@@ -164,9 +285,14 @@ def _units(lines, cfg) -> list:
         last_line = next((x.line for x in reversed(cur.items) if isinstance(x, _Piece)), None)
         ended = pending_start == len(cur.items) or bool(
             last_line and re.search(r"[.।॥]\s*(?:\S{1,5}\s*){0,2}$", last_line.text))
+        if t.kind == "tune" and is_refrain_label(t.light, cfg):
+            continue                    # "आंकणी" above a refrain, inside the Kruti
         if t.kind == "tune" and not title_open and ended and any(
                 isinstance(x, _Piece) for x in cur.items) and cur.items[-1] != ("prose",) and not (
                 isinstance(cur.items[-1], tuple) and cur.items[-1][0] == "part"):
+            if counts_on(i):
+                new_group((t.alt or t.text).strip())    # … unless the numbers go on
+                continue
             close()                     # a tune line after a finished gatha: the next Kruti,
             pending_start = 0           # printed without a title
             continue
@@ -202,9 +328,21 @@ def _units(lines, cfg) -> list:
                 elif not after or after[0] in (2, None) or after[0] != last_no + 2:
                     # verses restart at 1: a new Kruti begins with the open gatha
                     carried = [x for x in cur.items[pending_start:] if isinstance(x, _Piece)]
+                    for x in carried:
+                        x.loose = False
                     cur.items = cur.items[:pending_start]
                     close()
                     cur.items.extend(carried)
+            if p.refrain:
+                open_ = [x for x in cur.items[pending_start:] if isinstance(x, _Piece)]
+                done = next((x for x in reversed(cur.items[:pending_start])
+                             if isinstance(x, _Piece) or x[0] == "part"), None)
+                opens_song = _SONG_SERIAL.match(mark_text((open_ + [p])[0].text))
+                if isinstance(done, _Piece) and len(open_) <= MAX_REFRAIN_LINES and not opens_song:
+                    # after a gatha: the refrain is no gatha, nor part of the next one -
+                    # unless the next number is 1: then it opens the next Kruti
+                    for x in open_ + [p]:
+                        x.loose = True
             cur.items.append(p)
             if p.marked:
                 if p.number is not None:
@@ -219,9 +357,20 @@ def _units(lines, cfg) -> list:
 
 
 # ---------------------------------------------------------------- phase B: gathas
-def _fix_numbers(raw: list) -> list:
-    """[(number, inferred)] for the raw verse numbers of one part."""
-    out, prev = [], 0
+def _continues(raw: list, last: int) -> bool:
+    """Does this part count on from the part before (11, then 12 13 …) rather than
+    restart at 1? Decided by which of the two its readable numbers agree with."""
+    def hits(base):
+        return sum(n == base + i for i, n in enumerate(raw, 1))
+    if 1 in raw[:2]:
+        return False                # printed from 1; lost numbers may put later ones in step
+    return last > 0 and hits(last) >= 2 and hits(last) > hits(0)
+
+
+def _fix_numbers(raw: list, last: int = 0) -> list:
+    """[(number, inferred)] for the raw verse numbers of one part; `last` is the last
+    number of the part before it."""
+    out, prev = [], last if _continues(raw, last) else 0
     for i, n in enumerate(raw):
         expected = prev + 1
         nxt = next((x for x in raw[i + 1:] if x is not None), None)
@@ -241,7 +390,8 @@ def _fix_numbers(raw: list) -> list:
 
 
 def _numbered(items, cfg):
-    """[(part, [pieces], number_str, how, after_prose)]"""
+    """[(part, [pieces], number_str, how, after_prose, unmarked, part_no)]"""
+    items = [x for x in items if isinstance(x, tuple) or not x.loose]
     out, part, open_, prose = [], "", [], False
     groups = []                                   # per part: [(pieces, raw number, prose)]
     cur = []
@@ -260,14 +410,19 @@ def _numbered(items, cfg):
         if x.marked:
             cur.append((open_, x.number, prose, True))
             open_, prose = [], False
-    if open_:
+    from .gatha_lines import verse_like
+    title = len(open_) == 1 and not verse_like(open_[0].line) and sum(
+        n is not None for _, n, _, _ in cur) >= 2       # the next section's title, no gatha
+    if open_ and not title:
         cur.append((open_, None, prose, False))
     groups.append((part, cur))
-    for part, gs in groups:
-        fixed = _fix_numbers([n for _, n, _, _ in gs])
+    last = 0
+    for part_no, (part, gs) in enumerate(groups):
+        fixed = _fix_numbers([n for _, n, _, _ in gs], last)
+        last = fixed[-1][0] if fixed else last
         for (pieces, raw, prose, marked), (n, inferred) in zip(gs, fixed):
             how = INFERRED if inferred else NUMBERED
-            out.append((part, pieces, str(n), how, prose, not marked))
+            out.append((part, pieces, str(n), how, prose, not marked, part_no))
     return out
 
 
@@ -356,7 +511,7 @@ def _source(pieces) -> str:
     return "OCR" if kinds == {"ocr"} else "Text layer + OCR"
 
 
-def _gatha(part, no, pieces, how, cfg, extra=()) -> Gatha:
+def _gatha(part, no, pieces, how, cfg, extra=(), part_no=0) -> Gatha:
     first = pieces[0].text
     last = pieces[-1].text
     bare = re.sub(r"[।॥|.\s\d०-९૦-૯]", "", re.sub(r"\S*[0०૦](?=[\s.।॥)]|$)", "", last))
@@ -366,7 +521,7 @@ def _gatha(part, no, pieces, how, cfg, extra=()) -> Gatha:
     confs = [p.line.conf for p in pieces]
     pages = (pieces[0].line.page, pieces[-1].line.page)
     g = Gatha(part, no, first, last, pages, how, round(sum(confs) / len(confs), 1),
-              _source(pieces), list(extra), len(pieces))
+              _source(pieces), list(extra), len(pieces), _full_text(pieces), part_no)
     if g.conf < cfg["low_ocr_confidence"]:
         g.checks.append(C_LOW_OCR)
     if how != NUMBERED:
@@ -378,46 +533,84 @@ def _gatha(part, no, pieces, how, cfg, extra=()) -> Gatha:
     return g
 
 
+def _full_text(pieces) -> str:
+    """All the gatha's lines, in the second reading where there is one; a verse mark alone on its line joins the line before it."""
+    out = []
+    for p in pieces:
+        text = p.alt.strip() or f"{p.text} {p.tail}".strip()
+        if out and not any(c.isalpha() for c in p.text):
+            out[-1] = f"{out[-1]} {text}"
+        else:
+            out.append(text)
+    return "\n".join(out)
+
+
+def _none_missing(rows, i) -> bool:
+    """Readable numbers (or the start of a part that counts on from the one before) on
+    both sides of gatha i, and in step with the gathas between
+    them, prove that no number was lost there: its extra lines are its own."""
+    def anchor(step):
+        j = i + step
+        while 0 <= j < len(rows) and rows[j][6] == rows[i][6]:
+            if rows[j][3] == NUMBERED:
+                return j
+            j += step
+        return None
+    a, b = anchor(-1), anchor(1)
+    if b is None:
+        return False
+    if a is None:
+        a = next(j for j, r in enumerate(rows) if r[6] == rows[i][6])
+        if a == 0 or int(rows[a][2]) != int(rows[a - 1][2]) + 1:
+            return False                # restarts at 1: an inferred 1 proves nothing
+    return a < i and int(rows[b][2]) - int(rows[a][2]) == b - a
+
+
 def _unit_gathas(unit, cfg) -> list:
     pieces = [x for x in unit.items if isinstance(x, _Piece)]
     out = []
     if sum(p.marked for p in pieces) >= 2:
         rows = _numbered(unit.items, cfg)
-        sizes = sorted(len(ps) for _, ps, _, how, _, unmarked in rows if how == NUMBERED)
+        sizes = sorted(len(ps) for _, ps, _, how, _, _, _ in rows if how == NUMBERED)
         usual = sizes[len(sizes) // 2] if len(sizes) >= 3 else 0
-        for part, ps, no, how, prose, unmarked in rows:
+        for i, (part, ps, no, how, prose, unmarked, part_no) in enumerate(rows):
             extra = [C_PROSE] if prose else []
             if not ps:
                 continue
             k = len(ps) // usual if usual else 1
-            if usual and k >= 2 and len(ps) == k * usual and no.isdigit():
+            if (usual and k >= 2 and len(ps) == k * usual and no.isdigit()
+                    and not (how == NUMBERED and int(no) < k)     # nothing is missing before a 1
+                    and not _none_missing(rows, i)
+                    and not any(p.refrain for p in ps)):      # a refrain + gatha 1 is one gatha
                 # a lost verse number joined k gathas of the usual size: split them again
                 for j in range(k):
-                    out.append(_gatha(part, str(int(no) - k + 1 + j),
+                    out.append(_gatha(part, str(max(int(no) - k, 0) + 1 + j),
                                       ps[j * usual:(j + 1) * usual],
-                                      how if j == k - 1 else INFERRED, cfg, extra if j == 0 else []))
+                                      how if j == k - 1 else INFERRED, cfg, extra if j == 0 else [],
+                                      part_no))
                 continue
-            out.append(_gatha(part, no, ps, how, cfg, extra))
+            out.append(_gatha(part, no, ps, how, cfg, extra, part_no))
     else:
-        part, run, prose_before, blocks = "", [], False, []
+        part, part_no, run, prose_before, blocks = "", 0, [], False, []
         for x in unit.items + [("end",)]:
             if isinstance(x, _Piece):
                 run.append(x)
                 continue
             if run:
-                blocks.append((part, run, prose_before))
+                blocks.append((part, part_no, run, prose_before))
                 run, prose_before = [], False
             if x[0] == "part":
-                part = x[1]
+                part, part_no = x[1], part_no + 1
             elif x[0] == "prose":
                 prose_before = True
         from .gatha_lines import verse_like
-        for part, run, prose in blocks:
+        for part, part_no, run, prose in blocks:
             if sum(verse_like(x.line) for x in run) < cfg["min_verse_like"] * len(run):
                 continue                # a title page, an address: lines that end like no verse
             parts, how = _split_unnumbered(run, cfg)
             for i, ps in enumerate(parts or [], 1):
-                out.append(_gatha(part, f"({i})", ps, how, cfg, [C_PROSE] if prose and i == 1 else []))
+                out.append(_gatha(part, f"({i})", ps, how, cfg, [C_PROSE] if prose and i == 1 else [],
+                                  part_no))
     return out
 
 
@@ -450,11 +643,21 @@ def _drop_stray_marks(lines) -> None:
                    None)
         if (prev is not None and n > prev + 2       # far ahead; a misread lower number
                 and nxt is not None and nxt in (prev + 1, prev + 2)):   # stays (inferred)
+            around = [j for j in (i - 1, i + 1) if 0 <= j < len(nums) and j not in drop]
+            t, k = marks[i]
+            in_dandas = re.search(r"[।॥|]\s*[^\W_]{1,3}\s*[।॥|]+\s*$", t.text[:t.marks[k][0]])
+            if in_dandas and nxt == prev + 2 and all(nums[j] in (prev, nxt) for j in around) and len(around) == 2:
+                prev += 1               # 30, 37, 32: the one number missing here, misread
+                continue
             drop.add(i)
             continue
         prev = n
     # "…लाल।।" closing every half-line: empty marks between two consecutive numbers (or
     # more of them than numbers are missing) are not verse marks
+    section, count = {}, 0              # how many titles stand before each line
+    for t in lines:
+        count += t.kind == "heading"
+        section[id(t)] = count
     known = [i for i, n in enumerate(nums) if n is not None and i not in drop]
     for a, b in zip([-1] + known, known):
         empties = [i for i in range(a + 1, b) if nums[i] is None and i not in drop]
@@ -463,7 +666,12 @@ def _drop_stray_marks(lines) -> None:
         lo = nums[a] if a >= 0 else 0
         missing = nums[b] - lo - 1 if nums[b] > lo else nums[b] - 1
         if nums[b] <= lo and a >= 0:
-            missing += 1                # a restart: the old Kruti may still have one gatha
+            here = section[id(marks[b][0])]
+            new = [i for i in empties if section[id(marks[i][0])] == here]
+            if section[id(marks[a][0])] != here:
+                empties = new           # after the new title: only the new Kruti's own gathas
+            else:
+                missing += 1            # a restart: the old Kruti may still have one gatha
         excess = len(empties) - max(0, missing)
         if excess <= 0:
             continue
@@ -492,8 +700,80 @@ def _drop_stray_marks(lines) -> None:
         t.marks = t.marks[:k] + t.marks[k + 1:]
 
 
+def _clean_marks(lines) -> None:
+    """Before numbers are compared: a refrain's "।।टेर।।" is no gatha end, and one garbled
+    number read as two marks ("रे।।" + "[॥।", "प्रभु।।" + "।5॥") is one mark."""
+    from .gatha_lines import ends_with_refrain_marker
+    for t in lines:
+        if t.kind != "verse" or not t.marks:
+            continue
+        if ends_with_refrain_marker(t.text) and all(n is None for _, n in t.marks):
+            t.marks = []
+            continue
+        keep = []
+        for end, number in t.marks:
+            if keep and keep[-1][1] is None and not any(
+                    c.isalpha() for c in t.text[keep[-1][0]:end]):
+                keep.pop()
+            keep.append((end, number))
+        t.marks = keep
+
+
+def _exact_marks(lines) -> None:
+    """A text layer typeset with the book loses no verse numbers (one made by OCR can). Where it numbers the gathas, an empty "।।" is the
+    end of a half-stanza, not of a gatha."""
+    run = []
+
+    def settle():
+        if sum(n is not None for t in run for _, n in t.marks) >= 2:
+            for t in run:
+                t.marks = [(e, n) for e, n in t.marks if n is not None]
+                t.exact = True
+        run.clear()
+
+    for t in lines:
+        if t.kind in ("heading", "part", "list"):
+            settle()
+        elif t.kind == "verse" and t.source == "text" and not t.ocr_layer:
+            run.append(t)
+    settle()
+
+
+def _second_opinion(lines) -> None:
+    """A number that breaks the sequence, where the line's second reading has the one
+    expected (39 read as ३१, 4 read as 5): take the second reading's - but only when the
+    next number follows from it, or there is none: the second reading misreads too."""
+    def next_number(i):
+        for u in lines[i + 1:]:
+            if u.kind == "heading":
+                return None
+            n = next((n for _, n in u.marks if n is not None), None) if u.kind == "verse" else None
+            if n is not None:
+                return n
+        return None
+
+    last = None
+    for i, t in enumerate(lines):
+        if t.kind == "heading":
+            last = None
+        if t.kind != "verse" or not t.marks:
+            continue
+        end, n = t.marks[-1]
+        if (last is not None and len(t.marks) == 1 and n != last + 1
+                and t.alt_no == last + 1 and next_number(i) in (None, 1, last + 2)):
+            n = t.alt_no
+            t.marks = [(end, n)]
+        if n is not None:
+            last = n
+        elif last is not None:
+            last += 1
+
+
 def split_gathas(lines: list, cfg: dict) -> list:
     """GKruti with 2 or more gathas, in book order, numbered 1, 2, 3 …"""
+    _clean_marks(lines)
+    _exact_marks(lines)
+    _second_opinion(lines)
     _drop_stray_marks(lines)
     krutis = []
     for unit in _units(lines, cfg):

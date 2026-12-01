@@ -737,3 +737,148 @@ def test_a_long_run_of_dandas_does_not_stall_the_reader():
     t0 = time.time()
     classify_book(pages, CFG)
     assert time.time() - t0 < 2
+
+
+# --- customer's marked B052034, Kruti 84 ---
+DHAL = [("थावच्चापुत्र अणगार चौढालीया", 120, 300), ("ढाल-1", 195, 225),
+        ("(तर्ज- धर्म हियै धरौ एहनी)", 140, 280)] + VERSES
+
+
+def test_centred_line_above_a_part_heading_is_the_kruti_title():
+    assert kind_of([page(1, DHAL)], "थावच्चापुत्र अणगार चौढालीया") == "heading"
+
+
+def test_gatha_line_above_a_part_heading_is_not_a_title():
+    rows = VERSES[:3] + [("आयु बरस दश लाख पूर्व चंद्रपुरी राय", 120, 300), ("ढाल-2", 195, 225)] + VERSES
+    assert kind_of([page(1, rows)], "आयु बरस दश लाख पूर्व चंद्रपुरी राय") != "heading"
+
+
+def test_bracketed_dhal_tune_under_a_part_heading_is_a_tune():
+    tune = "(ढाल- जीवन जादा रहो रहो एहनी)"
+    ks = dict(kinds([page(1, VERSES + [("ढाल-2", 195, 225), (tune, 130, 290)] + VERSES)]))
+    assert ks["ढाल-2"] == "part" and ks[tune] == "tune"
+
+
+def test_note_garbled_in_the_first_reading_is_seen_in_the_second():
+    pg = page(1, VERSES + [("खरतरगच्छ साहित्य ૪/૪ ૪૪/૪-/077", 200, 350)])
+    pg.lines[-1].alt = "खरतरगच्छ साहित्य कोश क्रमांक-1077"
+    assert kind_of([pg], "खरतरगच्छ साहित्य ૪/૪ ૪૪/૪-/077") == "note"
+
+
+# --- how books separate the groups of gathas inside a Kruti (from the sample books) ---
+def _first_kind(text, **k):
+    return [t for t in classify_book([page(1, VERSES + [(text, 100, 320)] + VERSES)], CFG)[0]
+            if t.text and t.text in text]
+
+
+def test_first_verse_line_printed_beside_the_part_heading_is_kept():
+    for head, verse in (("दूहा :", "सरसति सामिणि एम नमुं मागुं एक ज मान"),
+                        ("दोहा--", "श्रीसुपार्श्व पदजुगल जो, जजे पढे यह पाठ"),
+                        ("ढाल :", "पाटलीपुर नयरे चंद्रगुप्त राजन")):
+        got = [(t.text.strip(), t.kind) for t in _first_kind(f"{head} {verse}") if t.kind != "furniture"]
+        assert (head, "part") in got and (verse, "verse") in got, got
+
+
+def test_tune_beside_the_part_heading_is_not_a_verse():
+    got = _first_kind("ढाल : जीवन जादा रहो रहो ए देशी")
+    assert all(t.kind != "verse" for t in got)
+
+
+def test_verse_line_without_a_part_word_is_not_a_part_heading():
+    for text in ("किस विधि कीने करम चकचूर ।टेक॥", "कोण वाघरी कोण वाणिया रे भजी लेने०"):
+        assert kind_of([page(1, VERSES + [(text, 100, 300)] + VERSES)], text) != "part", text
+
+
+def test_metre_heading_is_a_group_heading():
+    for text in ("(तोटक छंद)", "चौपाई", "सोरठा", "त्रोटक", "हरिगीत छंद"):
+        assert kind_of([page(1, VERSES + [(text, 170, 250)] + VERSES)], text) in ("part", "tune"), text
+
+
+def test_cleanly_read_contents_pages_are_lists():
+    """B052034's exact text: every entry ends in its page number, like a verse number would."""
+    pages = [page(n, [(f"{10 * n + i}. श्रीसुपार्श्व-स्तुतिः {60 + i}", LEFT, RIGHT) for i in range(12)])
+             for n in range(1, 6)]
+    assert {k for _, k in kinds(pages)} <= {"list", "furniture"}
+
+
+def test_numbered_verses_are_not_contents():
+    rows = [(f"{i}. प्रभु दरिसण सुख संपदा, प्रभु दरिसण नव निध {i}", LEFT, RIGHT) for i in range(1, 11)]
+    assert "list" not in {k for _, k in kinds([page(1, rows)])}
+
+
+# --- B052034's whole book, read with its exact text ---
+TITLE = ("श्री ऋषभ जिनेन्द्र स्तवन", 140, 280)
+
+
+def test_place_name_between_serial_and_title_is_part_of_the_heading():
+    rows = VERSES + [("20.", 203, 217, 1), ("देवीकोटनगर मंडन", 160, 260), TITLE] + VERSES
+    assert kind_of([page(1, rows)], "देवीकोटनगर मंडन") == "heading"
+
+
+def test_last_verse_line_above_a_title_is_not_part_of_the_heading():
+    rows = VERSES[:3] + [("आयु बरस दश लाख पूर्व चंद्रपुरी राय", 110, 310), TITLE] + VERSES
+    assert kind_of([page(1, rows)], "आयु बरस दश लाख पूर्व चंद्रपुरी राय") != "heading"
+
+
+def test_colophon_and_verse_count_lines_are_notes():
+    for text in ("।। इति चतुर्विंशति जिन नमस्काराः ।।", "इति मंगलाचरणम्।।", "(युग्मम्)", "(त्रिभिर्विशेषकम्)"):
+        assert kind_of([page(1, VERSES + [(text, 150, 270)])], text) == "note", text
+
+
+def test_part_heading_between_dandas():
+    assert kind_of([page(1, VERSES + [("।। कलश ।।", 180, 240)] + VERSES)], "।। कलश ।।") == "part"
+
+
+def test_verse_line_inside_the_numbering_is_not_a_title():
+    """Ends like verse, and the numbers go on across it."""
+    from kruti.gatha_lines import TLine, _verse_not_heading
+
+    def t(text, kind, marks=()):
+        return TLine(1, text, text, kind, 100, "text", 0, 0, 0.6, list(marks))
+    lines = [t("पहली ।।2।।", "verse", [(10, 2)]), t("तिण प्रगट्यो मुज आतमज्ञान पूर।", "heading"),
+             t("दूसरी ।।3।।", "verse", [(10, 3)]), t("श्री पार्श्व स्तवन", "heading"),
+             t("तीसरी ।।4।।", "verse", [(10, 4)]), t("नया स्तवन।", "heading"), t("चौथी ।।1।।", "verse", [(9, 1)])]
+    _verse_not_heading(lines)
+    assert [x.kind for x in lines] == ["verse", "verse", "verse", "heading", "verse", "heading", "verse"]
+
+
+def test_bracketed_dhal_tune_under_a_title_is_a_tune():
+    tune = "(ढाल-सिंहल नृप कहे चंदने-ए देशी)"
+    assert kind_of([page(1, VERSES + [TITLE, (tune, 130, 290)] + VERSES)], tune) == "tune"
+
+
+def test_tune_note_over_two_lines_is_all_tune():
+    a, b = "(नणदलनी विरति करावो, ए ढाल,", "ए संसार हो असार हो जिनवर, ए देशी)"
+    ks = dict(kinds([page(1, VERSES + [TITLE, (a, 130, 290), (b, 120, 300)] + VERSES)]))
+    assert ks[a] == "tune" and ks[b] == "tune"
+
+
+def test_om_invocation_is_not_a_gatha():
+    assert kind_of([page(1, [("ऊँ नमोऽर्हद्भयः। ऐँ नमः।।", 140, 280)] + VERSES)],
+                   "ऊँ नमोऽर्हद्भयः। ऐँ नमः।।") == "note"
+
+
+# --- random pages of all the sample books (2026-12-01) ---
+def test_numbered_title_cut_short_with_dots_is_a_heading():
+    for text in ("५. आतम जाना, मैं जाना ज्ञानसरूप .........", "( ७ ) आओ रे आओ रे ....."):
+        assert kind_of([page(1, VERSES + [(text, 60, 260)] + VERSES)], text) == "heading", text
+
+
+def test_verse_line_with_dots_is_not_a_title():
+    for text in ("हो गई हूं मैं तो तब ते दीवानी रे.........", "गुण ठाणा लहे चौदमो, पास....५...."):
+        assert kind_of([page(1, VERSES + [(text, 60, 300)] + VERSES)], text) != "heading", text
+
+
+def test_puja_section_name_is_a_group_heading():
+    for text in ("जयमाला", "स्थापना", "अष्टक"):
+        assert kind_of([page(1, VERSES + [(text, 180, 240)] + VERSES)], text) == "part", text
+
+
+def test_web_footer_read_as_digits_is_furniture():
+    for text in ('4: 7292" 0 ૮૧૯૮૬ घाव 97//0/0/0/.त70000900ाका0.00', "४6500 00 : (60606 {0 ૦૧૦૦૬ [2 ://૪/૪/૪/. ઝદ 2૧૭।"):
+        assert kind_of([page(1, VERSES + [(text, 60, 360)])], text) == "furniture", text
+
+
+def test_last_verse_line_with_a_date_is_not_a_footer():
+    text = "संवत १८२४ वरसे, माघ सुदि १५ दिने ॥३॥"
+    assert kind_of([page(1, VERSES + [(text, 60, 260)])], text) == "verse"

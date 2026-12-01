@@ -1,9 +1,10 @@
-"""Gatha Lines: write Gatha_Results.xlsx - one row per gatha of every Kruti found, with
-its first and last line and what a reviewer needs to decide whether to trust the row."""
+"""Gatha Lines: write Gatha_Results.xlsx - one row per part (ढाल) of every Kruti found, or
+per Kruti when it has no parts. "First Line" holds the whole first gatha (with a refrain
+printed before it) and "Last Line" the whole last gatha, as the customer marks them."""
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 
-from .gatha import confidence
+from .gatha import confidence, spans
 from .normalize import script_of
 from .report import FONT, GOLD, NAVY, ORANGE, PINK, RED, _BAND_FILL, _INPUT_FILL, _table
 
@@ -12,7 +13,7 @@ GATHA_SHEET = "Gatha Lines"
 GATHA_COLUMNS = ["File Name", "Book Name", "Kruti No.", "Kruti Name", "Part", "Gatha No.",
                  "Total Gathas", "First Line", "Last Line", "PDF Page", "Book Page", "Script",
                  "Text Source", "OCR Confidence %", "How found", "Confidence", "Check", "Remarks"]
-_WIDTHS = [30, 24, 8, 26, 12, 8, 8, 48, 48, 9, 9, 11, 12, 11, 22, 11, 30, 24]
+_WIDTHS = [30, 24, 8, 26, 12, 10, 8, 62, 62, 9, 9, 11, 12, 11, 22, 11, 30, 24]
 _CONF_STYLE = {"High": (GOLD, NAVY), "Medium": (ORANGE, "FFFFFF"), "Low": (PINK, "FFFFFF")}
 
 
@@ -27,13 +28,14 @@ def write_gatha_results(path: str, books: list, low_ocr: float = 70) -> int:
     rows, keys = [], []
     for file_name, book_name, printed, krutis in books:
         for k in krutis:
-            for g in k.gathas:
-                bp = [printed.get(p) for p in g.pages]
-                rows.append([file_name, book_name, k.no, k.title, g.part, g.no, len(k.gathas),
-                             g.first, g.last, _pages(*g.pages),
+            for sp in spans(k):
+                bp = [printed.get(p) for p in sp.pages]
+                nos = sp.first_no if sp.total == 1 else f"{sp.first_no} - {sp.last_no}"
+                rows.append([file_name, book_name, k.no, k.title, sp.part, nos, sp.total,
+                             sp.first, sp.last, _pages(*sp.pages),
                              _pages(bp[0], bp[1]) if bp[0] is not None else "",
-                             script_of(g.first + g.last) or "", g.source, g.conf, g.how,
-                             confidence(g, low_ocr), "; ".join(g.checks) or "OK", ""])
+                             script_of(sp.first + sp.last) or "", sp.source, sp.conf, sp.how,
+                             confidence(sp, low_ocr), "; ".join(sp.checks) or "OK", ""])
                 keys.append((file_name, k.no))
     wb = Workbook()
     ws = wb.active

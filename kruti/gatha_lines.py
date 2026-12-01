@@ -44,9 +44,13 @@ GATHA_DEFAULTS = {
                             "अये", "अय", "अप", "अर्थः"],     # OCR readings of अर्थ--
     "tune_words": ["राग", "रागः", "देशी", "देशि", "तर्ज", "तर्जः", "चाल", "छन्द", "छंद", "छन्दः",
                    "छंदः", "ढाल", "ढाळ"],
-    "refrain_words": ["आंकणी", "आंकणि", "आंकणीः", "टेक", "ध्रुवपद", "ध्रुव", "स्थायी"],
+    "refrain_words": ["आंकणी", "आंकणि", "आंकणीः", "टेक", "टेर", "ठेर", "ध्रुवपद", "ध्रुव", "स्थायी"],
     "index_headings": ["अनुक्रमणिका", "अनुक्रम", "विषयानुक्रम", "विषयानुक्रमणिका", "विषय-सूची",
                        "विषयसूची", "सूची", "अनुक्रमणिका:"],
+    # metre names that head a group of gathas, besides feature 1's part words (ढाल, दुहा …)
+    "group_words": ["त्रोटक", "तोटक", "हरिगीत", "हरिगीतिका", "गीतिका", "अडिल्ल", "पद्धरी", "छप्पय",
+                    "उलालो", "रोला",
+                    "जयमाला", "जयमाल", "स्थापना", "अष्टक", "अथाष्टक"],     # a puja's sections
     "smooth_window": 2,
     "note_words": ["कोश", "क्रमांक", "क्रमाक", "ग्रंथांक", "पाठांतर", "पाठान्तर", "पाठभेद"],
     "junk_conf": 55,             # OCR confidence below which a line without verse
@@ -69,6 +73,9 @@ _DIGITS = str.maketrans("०१२३४५६७८९|", "0123456789।")
 _END_VERSE = re.compile(r"[.,;।॥!?)\]’”'\"]\s*$|[,;]\s*\S{0,3}\s*$")
 _LEADER = re.compile(r"[.\-_…·]{4,}\s*\d{1,4}\s*$")
 _ENDS_NUMBER = re.compile(r"(?<![।॥\d])\s\d{1,4}\s*$")
+# "7. श्रीसुपार्श्व-स्तुतिः 63": serial, title, page number - even where the book's verse
+# numbers are found at line ends, which such entries resemble
+_CONTENTS_ENTRY = re.compile(r"^\s*\d{1,4}\s*[.)]\s*[^,;।॥]*[^\s\d,;।॥.]\s+\d{1,4}\s*$")
 _BRACKETED = re.compile(r"^\s*[(\[{].*[)\]}][\s.।॥]*$")
 
 
@@ -95,6 +102,10 @@ class TLine:
     indent: float             # start, as a share of the text width from the text's left edge
     fill: float               # width, as a share of the text width
     marks: list = field(default_factory=list)   # [(end offset in text, number or None)]
+    alt: str = ""             # second reading of the whole line, for display ("" = none)
+    alt_no: int | None = None # … and the verse number it ends with
+    ocr_layer: bool = False   # from a text layer that OCR software made
+    exact: bool = False       # exact text whose gathas are numbered: only a number ends one
     gloss: bool = False       # an explanation tied to its gatha (… (૪).): the Kruti goes on
 
 
@@ -129,6 +140,23 @@ _TRAILING_CUE = re.compile(r"\s*[।॥]?\s*[^\s\d।॥]{0,3}0\s*[।॥]+")
 _FOOTNOTES = re.compile(r"(?:^|\s)\d{1,2}\s*[.\-–]\s*[^\s\d.\-]")
 _NUM_DANDA = re.compile(r"(?:(?<=\s)|^)(\d{1,3})\s*[।॥]+")      # "४।।": ॥४॥ missing its first ॥
 _DANDA_NUM = re.compile(r"[।॥]+\s*(\d{1,3})\s*(?:[।॥)]+|(?=\s*$))")   # "।।३॥", "॥१", "॥११)।"
+
+
+# "दूहा : सरसति सामिणि …", "दोहा--श्रीसुपार्श्व …": a part heading, then its first verse line
+_PART_THEN_VERSE = re.compile(r"^[\s।॥|_]*([^\s:\-–—#।॥]+)\s*(?::|-{2,}|[–—]|#)\s*(?=\S)")
+
+
+def _part_then_verse(text: str, part_keys, cfg):
+    """Where the verse starts in such a line, or None: a tune ("ढाल : … ए देशी") is no verse."""
+    mt = mark_text(text)
+    m = _PART_THEN_VERSE.match(mt)
+    if not m or key_only(m.group(1)) not in part_keys:
+        return None
+    rest = light_normalize(text[m.end():])
+    tunes = {key_only(w) for w in cfg["tune_words"]} | {key_only("एहनी")}
+    if len(rest.split()) < 4 or any(key_only(w) in tunes for w in _words(rest)):
+        return None
+    return m.end()
 
 
 def _marks(pattern, text: str) -> list:
@@ -254,6 +282,12 @@ def classify_book(pages: list, cfg: dict) -> tuple:
                                         "part", ln.conf, p.source, gap, (ln.x0 - lx) / w,
                                         cut / max(1, len(text)) * (ln.x1 - ln.x0) / w, []))
                 text, light, gap = text[cut:], light_normalize(text[cut:]), 0.0
+            verse_at = cut = _part_then_verse(text, part_keys, cfg)
+            if verse_at:
+                page_lines.append(TLine(p.page, text[:cut].strip(), light_normalize(text[:cut]).strip(),
+                                        "part", ln.conf, p.source, gap, (ln.x0 - lx) / w,
+                                        cut / max(1, len(text)) * (ln.x1 - ln.x0) / w, []))
+                text, light, gap = text[cut:], light_normalize(text[cut:]), 0.0
             head = _INLINE_HEAD.match(mark_text(text))
             if head and key_only(head.group(1)) in title_keys and len(text) - head.end() > 12:
                 cut = head.end()            # same offsets in text and mark_text
@@ -267,16 +301,25 @@ def classify_book(pages: list, cfg: dict) -> tuple:
                 marks = [(len(text.rstrip()), None)]   # "…મુજથી उ": a refrain line, ૩ as a letter
             t = TLine(p.page, text, light, "", ln.conf, p.source, gap,
                       (ln.x0 - lx) / w, fill, marks)
+            if ln.alt and text == texts[p.page][i]:        # not cut at an inline heading
+                t.alt = unicodedata.normalize("NFC", ln.alt)
+                t.alt_no = next((n for _, n in reversed(_marks(pattern, t.alt)) if n is not None), None)
+            if verse_at:
+                t.kind = "verse"                 # printed beside its part heading
             half = re.fullmatch(r"\s*[\dA-Za-z\u0900-\u0aff]{1,3}\s*[)\]]\s*", light)
             centred = fill < 0.15 and 0.3 < (ln.x0 - lx) / w < 0.7
             if (_SERIAL_ONLY.match(light) or (half and centred)) and 0 < i < n - 1 and not marks:
                 t.kind = "heading"               # "(२)", "[२३]" inside the page: a Kruti serial
             elif re.fullmatch(r"\s*\d{1,3}\s*[.]?\s*", light) and centred and 2 <= i < n - 2 and not marks:
                 t.kind = "heading"               # "१२" centred between Kruti, away from the page edges
-            elif _is_page_furniture(light, repeated, edge=i < 2 or i >= n - 2) or (
+            elif not t.kind and i >= n - 2 and is_digit_debris(text):
+                t.kind, t.marks = "furniture", []
+            elif not t.kind and _is_page_furniture(light, repeated, edge=i < 2 or i >= n - 2) or (
                     (p.page, i) in edge_furniture):
                 t.kind = "furniture"
             page_lines.append(t)
+        for t in page_lines:
+            t.ocr_layer = p.ocr_layer
         _relative_gaps(page_lines)
         if _is_index_page(page_lines, cfg):
             for t in page_lines:
@@ -288,10 +331,13 @@ def classify_book(pages: list, cfg: dict) -> tuple:
     _explanations(out, cfg)
     _smooth(out, cfg["smooth_window"])
     _continuations(out, cfg)
+    _tunes_under_parts(out, cfg)
+    _lines_above_titles(out)
     _boundary_headings(out, title_keys)
     _convention_headings(out, cfg, title_keys)
     _cue_lines(out, cfg)
     _sequence_marks(out)
+    _verse_not_heading(out)
     _refrain_lines(out)
     _numbered_glosses(out)
     _headings_need_verse(out)
@@ -340,7 +386,7 @@ def _is_index_page(lines, cfg) -> bool:
     if any(key_only(t.light) in heads for t in body[:3]):
         return True
     listed = sum(bool(_LEADER.search(t.light) or _ENDS_NUMBER.search(t.light)) and not t.marks
-                 for t in body)
+                 or bool(_CONTENTS_ENTRY.match(t.light)) for t in body)
     return len(body) >= 5 and listed >= 0.5 * len(body)
 
 
@@ -396,7 +442,7 @@ def _is_note(light: str, cfg) -> bool:
     words = _words(re.sub(r"[-–—:]", " ", light))
     if len(words) <= 10 and any(key_only(w) in keys for w in words):
         return True
-    if "ॐ" in light and re.search(r"नमः|नमो|स्वाहा|णमो", light):
+    if re.search("ॐ|ऊँ|ओँ", light) and re.search(r"नमः|नमो|स्वाहा|णमो", light):
         return True                     # "ॐ ह्रीं … नमः ॥५॥": a numbered mantra, not a gatha
     hits = _FOOTNOTES.findall(light)
     return len(hits) >= 3 or (len(hits) >= 2 and not re.search(r"[,;]", light))
@@ -442,27 +488,80 @@ def _verse_score(t: TLine, cfg) -> int:
     return score
 
 
+# "५. आतम जाना, मैं जाना ज्ञानसरूप .........": a serial and the song's first words
+_DOTTED_TITLE = re.compile(r"^\W{0,3}\d{1,3}\s*[.)]\s*[^\W\d_][^\d]*?[.…]{4,}\s*$")
+_DANDA_LABEL = re.compile(r"^[।॥|]+\s*[^\s।॥|]+(?:\s+[^\s।॥|]+)?\s*[।॥|]+$")      # "।। कलश ।।"
+_VERSE_COUNT = re.compile(r"^[\s(\[।॥]*(?:युग्मम्|त्रिभिर्विशेषकम्|(?:चतुर्भिः|पञ्चभिः)?\s*कलापकम्|कुलकम्)[\s)\]।॥]*$")
+
+
+def is_digit_debris(text: str) -> bool:
+    """A web address at the foot of the page, OCR'd as digits and slashes."""
+    digits = sum(c.isdigit() or c in "/:{[" for c in text)
+    return digits >= 12 and digits > sum(c.isalpha() for c in text)
+
+
+def _is_colophon(light: str) -> bool:
+    """"।। इति चतुर्विंशति जिन नमस्काराः ।।", "इति मंगलाचरणम्।।": the closing line of a work."""
+    core = light.strip(" ।॥|")
+    words = core.split()
+    return (bool(words) and len(words) <= 8 and (words[0] == "इति" or words[0].startswith("इतिश्री"))
+            and not re.search(r"[,;\d]", core) and light.rstrip()[-1:] in "।॥|")
+
+
 def _first_pass(lines, cfg, title_keys, section_keys):
     for t in lines:
         if t.kind:
             continue
         light = t.light.strip()
+        if t.marks and all(n is None for _, n in t.marks) and (
+                _DANDA_LABEL.match(light) or _is_colophon(light) or _BRACKETED.match(light)):
+            t.marks = []                         # the dandas around a label end no gatha
         if sum(c.isalpha() for c in light) < 2:
             t.kind = "furniture"                 # empty, or a stray OCR letter
+        elif not t.marks and (_is_colophon(light) or _VERSE_COUNT.match(light)):
+            t.kind = "note"
+        elif _DOTTED_TITLE.match(mark_text(t.text)) and all(n is None for _, n in t.marks):
+            t.kind, t.marks = "heading", []
         elif t.marks and _QUOTED.search(light):
             t.kind = "prose"                     # a verse quoted inside an explanation
-        elif _part_heading(light.strip("।॥|()[] ").strip(), section_keys) and not t.marks:
+        elif not t.marks and (_is_group_heading(light, cfg) or (
+                _part_heading(light.strip("।॥|()[] ").strip(), section_keys)
+                and _names_part(light, cfg))):
             t.kind = "part"
         elif _is_tune(light, cfg):
             t.kind = "tune"
         elif not t.marks and _debris(light, t.conf, cfg):
             t.kind = "furniture"                 # an ornament, border or frame read as letters
-        elif (_BRACKETED.match(light) and not t.marks) or _is_note(light, cfg):
+        elif (_BRACKETED.match(light) and not t.marks) or _is_note(light, cfg) or (
+                t.alt and _is_note(light_normalize(t.alt), cfg)):
             t.kind = "note"
         elif _heading_shape(light, title_keys, t, cfg):
             t.kind = "heading"
         else:
             t.kind = "prose" if _prose_score(t, cfg) > _verse_score(t, cfg) else "verse"
+
+
+def _is_group_heading(light: str, cfg) -> bool:
+    """"त्रोटक", "हरिगीत छंद", "(रोला)": only a metre's name."""
+    keys = [key_only(w) for w in _words(light.strip("।॥|()[] ")) if key_only(w)]
+    metres = {key_only(w) for w in cfg["group_words"]}
+    return 1 <= len(keys) <= 2 and keys[0] in metres and all(k == key_only("छंद") for k in keys[1:])
+
+
+def names_kruti(light: str, title_keys) -> bool:
+    """A heading that starts a Kruti whatever its numbers: a serial, or a Kruti-type word."""
+    return bool(_SERIAL_START.match(light)) or bool(_SERIAL_ONLY.match(light)) or any(
+        key_only(w) in title_keys for w in _words(light))
+
+
+def _names_part(light: str, cfg) -> bool:
+    """A line of four words or more is a part heading only when one of its first two is a
+    part word or an ordinal; otherwise it is a verse line that resembles one."""
+    words = [w for w in _words(re.sub(r"[-–—:]", " ", light)) if key_only(w)]
+    if len(words) < 4:
+        return True
+    keys = [key_only(w) for w in cfg["section_keywords"] + cfg["part_ordinals"]]
+    return any(_type_word(w, keys, 85) for w in words[:2])
 
 
 _SERIAL_ONLY = re.compile(r"^[\s।॥|`'\"]*[(\[]\s*[\dA-Za-z\u0900-\u0aff]{1,3}\s*[)\]][\s।॥|.]*$")
@@ -664,6 +763,90 @@ def _convention_headings(lines, cfg, title_keys):
         if (nxt is not None and nxt.kind == "tune" and t.kind == "verse" and not t.marks
                 and len(words) <= 8 and not re.search(r"[;।॥]", core) and t.fill < 0.8):
             t.kind = "heading"
+            continue
+        # a centred line above the first part heading: "थावच्चापुत्र अणगार चौढालीया" / "ढाल-1"
+        prev = body[i - 1] if i else None
+        if (nxt is not None and nxt.kind == "part" and t.kind == "verse" and not t.marks
+                and 2 <= len(words) <= 8 and not re.search(r"[;।॥]", t.light) and t.fill < 0.8
+                and abs(t.indent + t.fill / 2 - 0.5) < 0.12
+                and not _PARTICLE_END.search(t.light)
+                and (prev is None or prev.kind != "verse" or prev.marks)):
+            t.kind = "heading"
+
+
+def _tunes_under_parts(lines, cfg):
+    """"ढाल-2" then "(ढाल- जीवन जादा रहो रहो एहनी)": the bracketed line right under a part
+    heading names the tune; it is not another part."""
+    tunes = {key_only(w) for w in cfg["tune_words"]}
+    prev = None
+    for t in lines:
+        if t.kind == "furniture":
+            continue
+        words = [w for w in _words(re.sub(r"[-–—:]", " ", t.light)) if w]
+        if (prev is not None and prev.kind in ("part", "heading") and t.kind == "part" and len(words) >= 3
+                and _BRACKETED.match(t.light) and key_only(words[0]) in tunes
+                and not re.search(r"\d", mark_text(t.text))):
+            t.kind = "tune"
+            continue
+        # "(नणदलनी विरति करावो, ए ढाल," / "ए संसार हो …, ए देशी)": a tune note on two lines
+        if (prev is not None and t.kind == "tune" and prev.kind in ("verse", "prose", "note")
+                and prev.page == t.page and not prev.marks and prev.light.lstrip().startswith("(")
+                and ")" not in prev.light and t.light.rstrip(" .।").endswith(")")
+                and "(" not in t.light):
+            prev.kind = "tune"
+        prev = t
+
+
+def _lines_above_titles(lines):
+    """"20." / "देवीकोटनगर मंडन" / "श्री ऋषभ जिनेन्द्र स्तवन": a short centred line without
+    verse punctuation, right above a title and after a serial or a finished gatha."""
+    body = [t for t in lines if t.kind != "furniture"]
+    for i, t in enumerate(body[:-1]):
+        prev = body[i - 1] if i else None
+        if (t.kind == "verse" and not t.marks and body[i + 1].kind == "heading"
+                and body[i + 1].page == t.page and len(t.light.split()) <= 5
+                and t.indent >= 0.15 and abs(t.indent + t.fill / 2 - 0.5) < 0.12
+                and not re.search(r"[,;।॥]", t.light) and not _PARTICLE_END.search(t.light)
+                and (prev is None or prev.kind != "verse" or prev.marks)):
+            t.kind = "heading"
+
+
+def _verse_not_heading(lines):
+    """"तिण प्रगट्यो मुज आतमज्ञान … पूर।" between gathas 2 and 3: it ends like a verse line and
+    the numbers go on across it, so it is no title."""
+    last = None
+    for i, t in enumerate(lines):
+        if t.kind == "verse":
+            last = next((n for _, n in reversed(t.marks) if n is not None), last)
+        elif t.kind in ("part", "list"):
+            last = None
+        elif t.kind == "heading":
+            nxt = None
+            for u in lines[i + 1:i + 12]:
+                if u.kind in ("heading", "part", "list"):
+                    break
+                nxt = next((n for _, n in u.marks if n is not None), None) if u.kind == "verse" else None
+                if nxt is not None:
+                    break
+            if (last and nxt == last + 1 and re.search(r"[,;।]\s*$", t.light)
+                    and not _SERIAL_START.match(t.light)):
+                t.kind = "verse"
+            else:
+                last = None
+
+
+def ends_with_refrain_marker(text: str, cfg=None) -> bool:
+    """"… निर्मलो रे ।।टेर।।", "… देवाणुप्पिया रे।।आंकणी।।": the line is the refrain's last."""
+    refrain = {key_only(w) for w in (cfg or GATHA_DEFAULTS)["refrain_words"]}
+    m = re.search(r"[।॥|]+\s*([^\W\d_][^\s।॥|\d]*)[\s।॥|.\])]*$", light_normalize(text))
+    return bool(m) and key_only(m.group(1)) in refrain
+
+
+def is_refrain_label(light: str, cfg) -> bool:
+    """A line that is only "आंकणी" / "॥ टेक ॥": it labels a refrain inside a Kruti."""
+    refrain = {key_only(w) for w in cfg["refrain_words"]}
+    keys = [key_only(w) for w in _words(re.sub(r"[-–—:]", " ", light))]
+    return any(keys) and all(k in refrain or not k for k in keys)
 
 
 def _is_cue_line(light: str, cfg=None) -> bool:

@@ -4,7 +4,7 @@
   python gatha_finder.py --books ./books --out ./output
 
 --books accepts one or more PDF files and/or folders. Writes output/Gatha_Results.xlsx:
-one row per gatha of every Kruti found, with its first and last line.
+one row per part (ढाल) of every Kruti found, with its whole first and last gatha.
 """
 import argparse
 import logging

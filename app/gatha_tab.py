@@ -1,5 +1,5 @@
 """The "Gatha Lines" tab: list every multi-gatha Kruti in the books with the first and last
-line of each gatha. Same controls as the Excel-match tab, no Excel needed."""
+gatha of each part (ढाल). Same controls as the Excel-match tab, no Excel needed."""
 import shutil
 import time
 from pathlib import Path
@@ -26,9 +26,10 @@ class GathaTab(QWidget):
         self.pdf_count, self._locked = 0, False
         v = QVBoxLayout(self)
 
-        intro = QLabel("Lists every Kruti of two or more gathas in the books, with the first and "
-                       "last line of each gatha. Prefaces, explanations, indexes and notes are "
-                       "left out. No Excel is needed.")
+        intro = QLabel("Lists every Kruti of two or more gathas in the books, with the whole "
+                       "first and last gatha of each part (ढाल), or of the Kruti if it has no "
+                       "parts. Prefaces, explanations, indexes and notes are left out. "
+                       "No Excel is needed.")
         intro.setWordWrap(True)
         v.addWidget(intro)
 

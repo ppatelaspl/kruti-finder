@@ -19,10 +19,14 @@ from dataclasses import asdict, dataclass, field
 import pymupdf
 
 from .extract import _share_cores, _text_layer_is_usable
+from .legacy_font import legacy_lines
 
 log = logging.getLogger(__name__)
 LAYOUT_CACHE_VERSION = 1
-PAGE_VERSION = 2          # 2: two-page spreads read as two halves; older landscape pages are re-read
+PAGE_VERSION = 4          # 2: two-page spreads read as two halves; older landscape pages are re-read
+                          # 3: one-script pages get a second reading (Line.alt); older OCR pages are re-read
+                          # 4: text layers made by OCR software are told apart; text pages re-read
+MAX_CONF_DROP = 8         # models score differently; only a bigger drop means a worse reading
 SPREAD = 1.15             # a page this much wider than tall may hold two book pages
 
 
@@ -36,6 +40,7 @@ class Line:
     conf: float         # 0-100; 100 for a text layer
     block: int = 0
     par: int = 0
+    alt: str = ""       # second reading, with the page's one script only ("" = none)
 
 
 @dataclass
@@ -47,6 +52,7 @@ class PageLayout:
     height: float
     lines: list = field(default_factory=list)
     v: int = 1                # PAGE_VERSION it was read with
+    ocr_layer: bool = False   # its text layer was made by OCR software, so it can be wrong
 
 
 # ---------------------------------------------------------------- line builders
@@ -87,6 +93,18 @@ def lines_from_text_dict(d: dict) -> list:
     return lines
 
 
+def is_ocr_layer(d: dict) -> bool:
+    """Is most of the page's text in the invisible font OCR software adds to scans?"""
+    hidden = total = 0
+    for block in d.get("blocks", []):
+        for ln in block.get("lines", []):
+            for s in ln.get("spans", []):
+                n = len("".join(s.get("text", "").split()))
+                total += n
+                hidden += n * ("GlyphLess" in s.get("font", ""))
+    return hidden > 0.5 * total
+
+
 # ---------------------------------------------------------------- reading order
 def _same_row(a: Line, b: Line) -> bool:
     overlap = min(a.y1, b.y1) - max(a.y0, b.y0)
@@ -98,7 +116,8 @@ def _merge_row(parts: list) -> Line:
     confs = [p.conf for p in parts]
     return Line(" ".join(p.text for p in parts), min(p.x0 for p in parts),
                 min(p.y0 for p in parts), max(p.x1 for p in parts), max(p.y1 for p in parts),
-                round(sum(confs) / len(confs), 1), parts[0].block, parts[0].par)
+                round(sum(confs) / len(confs), 1), parts[0].block, parts[0].par,
+                " ".join(p.alt or p.text for p in parts) if any(p.alt for p in parts) else "")
 
 
 def _merge_rows(lines: list) -> list:
@@ -194,7 +213,7 @@ def _spread_gutter(lines: list, width: float, height: float):
 
 
 def _shift(ln: Line, dx: float) -> Line:
-    return Line(ln.text, ln.x0 + dx, ln.y0, ln.x1 + dx, ln.y1, ln.conf, ln.block, ln.par)
+    return Line(ln.text, ln.x0 + dx, ln.y0, ln.x1 + dx, ln.y1, ln.conf, ln.block, ln.par, ln.alt)
 
 
 def _two_pages(left: list, right: list, g: float, width: float):
@@ -232,6 +251,8 @@ def _read_cache(path: str, page_count: int) -> dict:
                 continue          # a half-written last line after a crash
             if p.width > SPREAD * p.height and p.v < 2:
                 continue          # read before spreads were split: read it again
+            if p.source == "ocr" and p.v < 3 or p.source == "text" and p.v < 4:
+                continue          # see PAGE_VERSION: read it again
             if 1 <= p.page <= page_count:
                 done[p.page] = p
     return done
@@ -265,8 +286,64 @@ def _ink_gutter(img):
     return gx if 0.01 * w < gx < 0.99 * w else None
 
 
-def _ocr(png: bytes, page_no: int, width: float, height: float, cfg) -> PageLayout:
+def _single_lang(lines: list, langs: str):
+    """The one language to read this page again with, or None. Reading Hindi and Gujarati
+    together puts stray Gujarati letters into Hindi words (इष्ट જાત तु) and garbles verse
+    numbers. None when the page has no such letters, or has real lines in both scripts."""
+    available = langs.split("+")
+    if len(available) < 2:
+        return None
+    deva = guj = 0
+    deva_line = guj_line = False
+    for ln in lines:
+        d = sum("\u0900" <= c <= "\u097f" and c.isalpha() for c in ln.text)
+        g = sum("\u0a80" <= c <= "\u0aff" and c.isalpha() for c in ln.text)
+        deva, guj = deva + d, guj + g
+        if d + g >= 8:                        # long enough to be a real line, not OCR debris
+            deva_line = deva_line or d >= 0.8 * (d + g)
+            guj_line = guj_line or g >= 0.8 * (d + g)
+    if min(deva, guj) < 2 or (deva_line and guj_line):      # no stray letters, or two scripts
+        return None
+    lang = "hin" if deva >= guj else "guj"
+    return lang if max(deva, guj) >= 0.75 * (deva + guj) and lang in available else None
+
+
+def _read_image(img, scale: float, cfg) -> tuple:
+    """(lines, word confidences) of one page image. The combined reading decides where
+    gathas start and end (every rule is tuned on it); where it mixed two scripts, each
+    line also gets a second reading, in alt, from the page's own script alone."""
     import pytesseract
+
+    def read(lang):
+        data = pytesseract.image_to_data(img, lang=lang, output_type=pytesseract.Output.DICT)
+        confs = [float(c) for c, t in zip(data["conf"], data["text"])
+                 if float(c) >= 0 and str(t).strip()]
+        return lines_from_tesseract(data, scale), confs
+
+    lines, confs = read(cfg["tesseract_langs"])
+    lang = _single_lang(lines, cfg["tesseract_langs"])
+    if lang is None:
+        return lines, confs
+    lines2, confs2 = read(lang)
+
+    def letters(ls):
+        return sum(c.isalpha() for ln in ls for c in ln.text)
+    if confs2 and letters(lines2) >= 0.9 * letters(lines) and (
+            sum(confs2) / len(confs2) >= sum(confs) / len(confs) - MAX_CONF_DROP):
+        _add_second_reading(lines, lines2)
+    return lines, confs
+
+
+def _add_second_reading(lines: list, second: list) -> None:
+    """Set each line's alt to the line of the second reading printed at the same place."""
+    for ln in lines:
+        same = [o for o in second if _same_row(ln, o)
+                and min(ln.x1, o.x1) - max(ln.x0, o.x0) >= 0.9 * max(ln.x1 - ln.x0, o.x1 - o.x0)]
+        if len(same) == 1:
+            ln.alt = same[0].text
+
+
+def _ocr(png: bytes, page_no: int, width: float, height: float, cfg) -> PageLayout:
     from PIL import Image
     scale = cfg["ocr_dpi"] / 72
     try:
@@ -276,11 +353,9 @@ def _ocr(png: bytes, page_no: int, width: float, height: float, cfg) -> PageLayo
                                                (img.crop((gx, 0, img.size[0], img.size[1])), gx)]
         sides, confs = [], []
         for part, dx in parts:
-            data = pytesseract.image_to_data(part, lang=cfg["tesseract_langs"],
-                                             output_type=pytesseract.Output.DICT)
-            sides.append([_shift(ln, dx / scale) for ln in lines_from_tesseract(data, scale)])
-            confs += [float(c) for c, t in zip(data["conf"], data["text"])
-                      if float(c) >= 0 and str(t).strip()]
+            lines, part_confs = _read_image(part, scale, cfg)
+            sides.append([_shift(ln, dx / scale) for ln in lines])
+            confs += part_confs
         conf = sum(confs) / len(confs) if confs else 0.0
     except Exception as e:  # noqa: BLE001 - one bad page must not stop a book
         log.warning("OCR failed on page %d: %s", page_no, e)
@@ -329,19 +404,29 @@ def read_layout(pdf_path: str, cfg, on_page=None, checkpoint=None, only=None) ->
                     page = doc[i]
                     w, h = page.rect.width, page.rect.height
                     text = "" if force_ocr else page.get_text()
-                    if not force_ocr and _text_layer_is_usable(text, cfg):
-                        lines = lines_from_text_dict(page.get_text("dict"))
+                    exact, ocr_layer = None, False
+                    if not force_ocr and len(text.strip()) >= cfg["min_text_chars"]:
+                        if _text_layer_is_usable(text, cfg):
+                            d = page.get_text("dict")
+                            exact, ocr_layer = lines_from_text_dict(d), is_ocr_layer(d)
+                        else:
+                            exact = legacy_lines(page.get_text("dict"))     # an old font's codes
+                    if exact is not None:
+                        lines = exact
                         g = _spread_gutter(lines, w, h)
                         if g is None:
-                            record(PageLayout(i + 1, "text", 100.0, w, h, order_lines(lines, w)))
+                            record(PageLayout(i + 1, "text", 100.0, w, h, order_lines(lines, w),
+                                              ocr_layer=ocr_layer))
                         else:
                             half, two = _two_pages([ln for ln in lines if ln.x1 <= g],
                                                    [ln for ln in lines if ln.x0 >= g], g, w)
-                            record(PageLayout(i + 1, "text", 100.0, half, h, two))
+                            record(PageLayout(i + 1, "text", 100.0, half, h, two,
+                                              ocr_layer=ocr_layer))
                     elif not text.strip() and not page.get_images() and not page.get_drawings():
                         record(PageLayout(i + 1, "text", 100.0, w, h, []))
                     else:
-                        png = page.get_pixmap(dpi=cfg["ocr_dpi"]).tobytes("png")
+                        png = page.get_pixmap(dpi=cfg["ocr_dpi"],
+                                              annots=False).tobytes("png")   # no reviewer highlights
                         pending.append(pool.submit(_ocr, png, i + 1, w, h, cfg))
                     while pending and (pending[0].done() or len(pending) >= workers * 2):
                         record(pending.popleft().result())

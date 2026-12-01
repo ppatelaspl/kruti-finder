@@ -413,3 +413,384 @@ def test_refrain_cue_after_the_number_does_not_start_the_next_gatha():
             L("जो छिन जाय सो आयु, निशि दिन ढूकै काल ।"), L("बाँधि सके तो है भला, पानी पहिली पाल ।। ३ ।।जगमे .।।")]
     g = gathas([L("भजन ६२", "heading")] + rows)
     assert [x.first for x in g] == [rows[0].text, rows[2].text, rows[4].text]
+
+
+# --- customer's marked B052034, Kruti 84: one row per ढाल, whole first and last gatha ---
+def _dhal(label, start, n):
+    out = [L(label, "part")]
+    for i in range(start, start + n):
+        out += [L(f"गाथा {i} पहली,"), L(f"गाथा {i} बीजी रे।।{i}।।")]
+    return out
+
+
+def test_span_per_part_holds_the_whole_first_and_last_gatha():
+    from kruti.gatha import spans
+    ks = split_gathas([L("अणगार चौढालीया", "heading")] + _dhal("ढाल-1", 1, 3) + _dhal("ढाल-2", 4, 2), CFG)
+    s = spans(ks[0])
+    assert [(x.part, x.first_no, x.last_no, x.total) for x in s] == [("ढाल-1", "1", "3", 3),
+                                                                     ("ढाल-2", "4", "5", 2)]
+    assert s[0].first == "गाथा 1 पहली,\nगाथा 1 बीजी रे।।1।।"
+    assert s[0].last == "गाथा 3 पहली,\nगाथा 3 बीजी रे।।3।।"
+    assert s[1].first.startswith("गाथा 4") and s[1].last.startswith("गाथा 5")
+
+
+def test_span_without_parts_is_one_per_kruti():
+    from kruti.gatha import spans
+    s = spans(split_gathas([L("स्तवन", "heading")] + numbered(4), CFG)[0])
+    assert len(s) == 1 and (s[0].first_no, s[0].last_no, s[0].total) == ("1", "4", 4)
+
+
+def test_two_parts_with_the_same_label_stay_two_spans():
+    from kruti.gatha import spans
+    ks = split_gathas([L("रास", "heading")] + _dhal("दुहा", 1, 2) + _dhal("दुहा", 1, 2), CFG)
+    assert [x.total for x in spans(ks[0])] == [2, 2]
+
+
+def test_refrain_before_gatha_one_belongs_to_it():
+    from kruti.gatha import spans
+    lines = [L("भविजन सांभलौ।"), L("आलस विषय निवारो रे, मन करी निर्मलो रे ।।टेर।।")] + numbered(3)
+    s = spans(split_gathas([L("स्तवन", "heading")] + lines, CFG)[0])[0]
+    assert s.total == 3
+    assert s.first.split("\n") == ["भविजन सांभलौ।", "आलस विषय निवारो रे, मन करी निर्मलो रे ।।टेर।।",
+                                   "पद 1 क,", "पद 1 ख ॥1॥"]
+
+
+def test_refrain_after_a_gatha_is_not_a_gatha():
+    g = numbered(3)
+    refrain = [L("मोहन गारा सुण सुण पुत्रपियारा सुण सुण।"), L("वारि जाउं सुण सुण प्राण आधारा।।टेर।।")]
+    out = gathas([L("स्तवन", "heading")] + g[:2] + refrain + g[2:])
+    assert [x.no for x in out] == ["1", "2", "3"] and out[1].first == "पद 2 क,"
+
+
+def test_refrain_label_does_not_start_a_new_kruti():
+    g = numbered(4)
+    ks = split_gathas([L("स्तवन", "heading")] + g[:4] + [L("आंकणी", "tune"),
+                      L("सुणजो सहु कोय देवाणुप्पिया रे।।आंकणी।।")] + g[4:], CFG)
+    assert len(ks) == 1 and [x.no for x in ks[0].gathas] == ["1", "2", "3", "4"]
+
+
+def test_garbled_number_read_as_two_marks_is_one_gatha_end():
+    g = numbered(3)
+    g[1] = L("पद 1 ख रे।।[॥।")
+    g[1].marks = [(10, None), (len(g[1].text), None)]       # as read on the customer's page
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert [x.no for x in out] == ["1", "2", "3"]
+    assert all(any(c.isalpha() for c in x.first) for x in out)
+
+
+def test_numbering_continues_into_the_next_part_past_a_garbled_first_number():
+    second = _dhal("ढाल-2", 12, 4)
+    second[2] = L("गाथा 12 बीजी रे।।[2॥।")
+    out = gathas([L("चौढालीया", "heading")] + _dhal("ढाल-1", 1, 11) + second)
+    assert [x.no for x in out][10:] == ["11", "12", "13", "14", "15"]
+
+
+def test_cue_after_the_last_number_is_kept_in_the_span():
+    from kruti.gatha import spans
+    g = numbered(3)
+    g[5] = L("पद 3 ख ॥3॥ मो.")
+    s = spans(split_gathas([L("स्तवन", "heading")] + g, CFG)[0])[0]
+    assert s.last == "पद 3 क,\nपद 3 ख ॥3॥ मो."
+
+
+def test_long_gatha_is_not_split_when_no_number_is_missing():
+    g = numbered(5)
+    long4 = [L("पद 4 क,"), L("पद 4 ख।"), L("माता मोरी सुणौ,"), L("वारि जाउं विचार ॥4॥")]
+    out = gathas([L("स्तवन", "heading")] + g[:6] + long4 + g[8:])
+    assert [x.no for x in out] == ["1", "2", "3", "4", "5"] and out[3].lines == 4
+
+
+def test_lost_number_still_splits_the_joined_gathas():
+    g = numbered(6)
+    g[5] = L("पद 3 ख")                        # ॥3॥ lost: gathas 3 and 4 joined, ending ॥4॥
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert [x.no for x in out] == ["1", "2", "3", "4", "5", "6"] and out[3].first == "पद 4 क,"
+
+
+def test_refrain_marks_do_not_displace_a_garbled_number():
+    """Page 145: "।।3]॥।" (two empty marks), then the refrain "…।।आंकणी।।" (two more)."""
+    g = numbered(4)
+    g[3] = L("पद 2 ख रे।।3]॥।")
+    g[3].marks = [(10, None), (len(g[3].text), None)]
+    refrain = L("सुणजो सहु कोय देवाणुप्पिया रे।।आंकणी।।")
+    refrain.marks = [(31, None), (len(refrain.text), None)]
+    out = gathas([L("स्तवन", "heading")] + g[:4] + [L("आंकणी", "tune"), refrain] + g[4:])
+    assert [x.no for x in out] == ["1", "2", "3", "4"]
+    assert out[1].full == "पद 2 क,\nपद 2 ख रे।।3]॥।" and out[2].first == "पद 3 क,"
+
+
+# --- the second reading (one script's model): shown in the Excel, and a vote on numbers ---
+def A(text, alt, **k):
+    from kruti.gatha_lines import _marks
+    t = L(text, **k)
+    t.alt = alt
+    nums = [n for _, n in _marks(_PAT, alt) if n is not None]
+    t.alt_no = nums[-1] if nums else None
+    return t
+
+
+def test_excel_text_comes_from_the_second_reading():
+    g = numbered(2)
+    g[0] = A("इष्ट જાત तु पुत्र,", "इष्ट कांत तु पुत्र,")
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert out[0].full.split("\n")[0] == "इष्ट कांत तु पुत्र,"
+
+
+def test_line_holding_two_gathas_keeps_the_first_reading():
+    run_on = A("पद एक ॥1॥ पद બે ॥2॥", "पद एक ॥1॥ पद दो ॥2॥")
+    out = gathas([L("स्तवन", "heading"), run_on])
+    assert [x.full for x in out] == ["पद एक ॥1॥", "पद બે ॥2॥"]
+
+
+def test_second_reading_corrects_a_number_that_breaks_the_sequence():
+    g = numbered(4)
+    g[7] = A("पद 4 ख ॥5॥", "पद 4 ख ॥4॥")
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert out[3].no == "4" and out[3].how == "Numbered verse"
+
+
+def test_misread_number_between_its_neighbours_still_ends_its_gatha():
+    """Page 145: ॥31॥ read as ॥37॥, between 30 and 32."""
+    g = numbered(6)
+    g[7] = L("पद 4 ख ॥37॥")
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert [x.no for x in out] == ["1", "2", "3", "4", "5", "6"]
+
+
+def test_title_comes_from_the_second_reading():
+    ks = split_gathas([A("थावच्चापुत्र ઝળપાર चौढालीया", "थावच्चापुत्र अणगार चौढालीया", kind="heading")]
+                      + numbered(2), CFG)
+    assert ks[0].title == "थावच्चापुत्र अणगार चौढालीया"
+
+
+def test_gatha_with_a_lost_number_before_a_refrain_is_not_thrown_away():
+    g = numbered(4)
+    g[3] = L("पद 2 ख")                                       # ॥2॥ lost
+    out = gathas([L("स्तवन", "heading")] + g[:4] + [L("सुणजो सहु कोय रे।।आंकणी।।")] + g[4:])
+    assert any("पद 2 क" in x.full for x in out)
+
+
+def test_far_off_number_where_exactly_one_is_missing_is_that_gatha():
+    """Page 145: 30, ॥31॥ read as 37, the refrain, then 32."""
+    g = numbered(6)
+    g[7] = L("पद 4 ख ॥37॥")
+    out = gathas([L("स्तवन", "heading")] + g[:8] + [L("आंकणी", "tune"),
+                 L("सुणजो सहु कोय रे।।आंकणी।।")] + g[8:])
+    assert [x.no for x in out] == ["1", "2", "3", "4", "5", "6"] and out[4].first == "पद 5 क,"
+
+
+def test_first_gathas_of_a_part_count_as_proof_that_no_number_is_missing():
+    second = _dhal("ढाल-2", 12, 6)
+    for i, t in ((2, "गाथा 12 बीजी रे।।[2॥।"), (4, "गाथा 13 बीजी रे।।[3॥।")):
+        second[i] = L(t)
+    second[5:5] = [L("माता मोरी सुणौ,"), L("वारि जाउं विचार,")]      # gatha 14 has four lines
+    out = gathas([L("चौढालीया", "heading")] + _dhal("ढाल-1", 1, 11) + second)
+    assert [x.no for x in out][11:] == ["12", "13", "14", "15", "16", "17"]
+
+
+def test_opening_refrain_goes_to_the_kruti_that_restarts_at_one():
+    """Bhajan books: no heading found, and the song opens with its टेक line."""
+    tek = [L("जग में जीवन थोरा, रे अज्ञानी जागि ।।टेक ।।")]
+    ks = split_gathas(numbered(3) + tek + numbered(3, "अन्य"), CFG)
+    assert [len(k.gathas) for k in ks] == [3, 3]
+    assert ks[1].gathas[0].full.startswith("जग में जीवन थोरा")
+
+
+def test_joined_gathas_at_the_start_are_split_and_numbered_from_one():
+    g = numbered(6)
+    g[1], g[3] = L("पद 1 ख"), L("पद 2 ख")       # ॥1॥ and ॥2॥ lost, ॥3॥ garbled
+    g[5] = L("पद 3 ख ॥]॥")
+    out = gathas([L("स्तवन", "heading")] + g + [L("पद 7 क,"), L("पद 7 ख ॥7॥")])
+    assert [x.first for x in out[:3]] == ["पद 1 क,", "पद 2 क,", "पद 3 क,"]
+    assert all(int(x.no) >= 1 for x in out)
+
+
+def test_start_of_a_part_that_restarts_is_no_proof():
+    """B039544: the first gatha's own number was lost, so its inferred 1 proves nothing."""
+    from kruti.gatha import _none_missing
+    rows = [("", [], "1", "Number inferred (OCR garbled)", False, False, 0),
+            ("", [], "2", "Number inferred (OCR garbled)", False, False, 0),
+            ("", [], "3", "Numbered verse", False, False, 0)]
+    assert not _none_missing(rows, 1)
+
+
+def test_numbered_song_opening_is_never_dropped_as_a_refrain():
+    g = numbered(2)
+    song = [L("१४. सुन ज्ञानी प्राणी, श्री गुरू सीख सयानी ।।टेक ।।"),
+            L("नरभव पाय विषय मति सेवो,"), L("ये दुरगति अगवानी ॥]॥")]       # its ॥1॥ garbled
+    out = gathas([L("स्तवन", "heading")] + g + song + [L("अन्य क,"), L("अन्य ख ॥2॥")])
+    assert any("सुन ज्ञानी प्राणी" in x.full for x in out)
+
+
+def test_cue_read_as_a_number_without_dandas_is_not_the_missing_gatha():
+    """B039544: "મારગ૦" read as a bare number; only "॥37॥" between dandas is a verse mark."""
+    from kruti.gatha import _drop_stray_marks
+    lines = [L("पद 1 ख ॥1॥"), L("पद 2 क. मारग 30"), L("पद 3 ख ॥3॥")]
+    lines[1].marks = [(len(lines[1].text), 30)]
+    _drop_stray_marks(lines)
+    assert lines[1].marks == []
+
+
+def test_second_reading_does_not_overrule_a_number_the_next_one_supports():
+    """B039544: 1, (2 lost), 3, 4 - the second reading misreads 3 as 2."""
+    g = numbered(5)
+    g[3] = L("पद 2 ख")
+    g[5] = A("पद 3 ख ॥3॥", "पद 3 ख ॥2॥")
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert [x.no for x in out] == ["1", "2", "3", "4", "5"] and out[2].first == "पद 3 क,"
+
+
+def test_part_printed_from_one_restarts_even_when_lost_numbers_look_like_counting_on():
+    """B039544, after a part ending at 3: three lost numbers put 10, 11, 12 … in step with it."""
+    from kruti.gatha import _continues, _fix_numbers
+    raw = [1, 3, 4, None, 6, 8, 10, 11, 12, 13]
+    assert not _continues(raw, 3)
+    assert _fix_numbers(raw, 3)[0] == (1, False)
+    assert _continues([None, 3, 4, 5, 6, 7, 8, 9, 20, 2, 22, 23], 11)      # the customer's ढाल-2
+
+
+# --- groups separated by something other than ढाल / दुहा ---
+def _from(start, n, prefix="पद"):
+    out = []
+    for i in range(start, start + n):
+        out += [L(f"{prefix} {i} क,"), L(f"{prefix} {i} ख ॥{i}॥")]
+    return out
+
+
+def test_tune_line_with_numbers_counting_on_starts_a_group_of_the_same_kruti():
+    from kruti.gatha import spans
+    ks = split_gathas([L("स्तवन", "heading")] + numbered(4) + [L("(राग सारंग)", "tune")] + _from(5, 3), CFG)
+    assert len(ks) == 1
+    assert [(s.part, s.first_no, s.last_no) for s in spans(ks[0])] == [("", "1", "4"), ("(राग सारंग)", "5", "7")]
+
+
+def test_heading_with_numbers_counting_on_starts_a_group_of_the_same_kruti():
+    from kruti.gatha import spans
+    ks = split_gathas([L("रास", "heading")] + numbered(4) + [L("कळश वर्णन", "heading")] + _from(5, 2), CFG)
+    assert len(ks) == 1 and [(s.part, s.total) for s in spans(ks[0])] == [("", 4), ("कळश वर्णन", 2)]
+
+
+def test_tune_line_with_numbers_from_one_is_still_a_new_kruti():
+    ks = split_gathas([L("स्तवन", "heading")] + numbered(3) + [L("राग सारंग", "tune")] + numbered(3, "अन्य"), CFG)
+    assert [len(k.gathas) for k in ks] == [3, 3]
+
+
+def test_one_gatha_group_without_a_heading_joins_its_neighbour():
+    """A single-gatha group is rare: without its own heading it is a wrong split."""
+    from kruti.gatha import spans
+    lines = [L("रास", "heading"), L("आरंभ क,"), L("आरंभ ख ॥1॥"), L("ढाल-1", "part")] + numbered(3)
+    s = spans(split_gathas(lines, CFG)[0])
+    assert [(x.part, x.total) for x in s] == [("ढाल-1", 4)] and s[0].first.startswith("आरंभ क")
+
+
+def test_one_gatha_group_with_a_real_heading_stays_and_is_flagged():
+    from kruti.gatha import spans
+    s = spans(split_gathas([L("रास", "heading")] + numbered(3) + [L("कलश", "part"), L("अंत क,"),
+                           L("अंत ख ॥1॥")], CFG)[0])
+    assert [(x.part, x.total) for x in s] == [("", 3), ("कलश", 1)]
+    assert "one-gatha group" in s[1].checks and "one-gatha group" not in s[0].checks
+
+
+def _half_marked(n, **k):
+    """n gathas whose first one also has an empty "।।" after its first half."""
+    out = [L("पद 1 क,", **k), L("पद 1 आधा।।", **k), L("पद 1 ग,", **k), L("पद 1 घ।।1।।", **k)]
+    out[1].marks = [(len(out[1].text), None)]
+    for i in range(2, n + 1):
+        out += [L(f"पद {i} क,", **k), L(f"पद {i} घ।।{i}।।", **k)]
+    return out
+
+
+def test_empty_mark_after_the_new_title_is_inside_gatha_one():
+    ks = split_gathas([L("एक स्तवन", "heading")] + numbered(4) + [L("दो स्तवन", "heading")] + _half_marked(4), CFG)
+    assert [x.no for x in ks[1].gathas] == ["1", "2", "3", "4"]
+    assert ks[1].gathas[0].full.split("\n")[0] == "पद 1 क,"
+
+
+def test_exact_text_has_no_lost_numbers_so_empty_marks_end_nothing():
+    lines = [L("स्तवन", "heading", source="text")] + _half_marked(3, source="text")
+    extra = L("पद 3 आधा।।", source="text")
+    extra.marks = [(len(extra.text), None)]
+    ks = split_gathas(lines[:-1] + [extra] + lines[-1:] + [L("पद 4 क ।।4।।", source="text")], CFG)
+    assert [x.no for x in ks[0].gathas] == ["1", "2", "3", "4"]
+
+
+def test_exact_text_without_numbers_keeps_its_empty_marks():
+    lines = [L("स्तवन", "heading", source="text")]
+    for i in range(3):
+        t = L(f"पंक्ति {i} ख।।", source="text")
+        t.marks = [(len(t.text), None)]
+        lines += [L(f"पंक्ति {i} क,", source="text"), t]
+    assert len(gathas(lines)) == 3
+
+
+def test_refrain_cue_ends_no_gatha_where_exact_text_has_the_numbers():
+    """B052034 Kruti 40 and 89: "… रे म०" ends a half-line; every gatha has its number."""
+    lines = [L("स्तवन", "heading", source="text")]
+    for i in range(1, 4):
+        lines += [L(f"आतमलीन अनादि {i} म०", source="text"), L(f"तुरत तजी रे म०।।{i}।।", source="text")]
+    assert [(x.no, x.lines) for x in gathas(lines)] == [("1", 2), ("2", 2), ("3", 2)]
+
+
+def test_one_gatha_groups_in_a_row_that_count_on_are_one_group():
+    """B052034 Kruti 28: "।। ढाल ।।" is printed above every gatha, numbered 1, 2, 3 …"""
+    from kruti.gatha import spans
+    lines = [L("पंचकल्याणक स्तवन", "heading")]
+    for i in range(1, 5):
+        lines += [L("।। ढाल ।।", "part"), L(f"पद {i} क,"), L(f"पद {i} ख ॥{i}॥")]
+    s = spans(split_gathas(lines, CFG)[0])
+    assert [(x.part, x.first_no, x.last_no, x.total) for x in s] == [("ढाल", "1", "4", 4)]
+    assert "one-gatha group joined" in s[0].checks
+
+
+def test_one_gatha_kalash_after_a_long_part_stays_its_own_group():
+    from kruti.gatha import spans
+    s = spans(split_gathas([L("रास", "heading")] + _dhal("ढाल-1", 1, 3) + _dhal("कलश", 4, 1), CFG)[0])
+    assert [(x.part, x.total) for x in s] == [("ढाल-1", 3), ("कलश", 1)]
+
+
+def test_bracketed_note_after_the_number_stays_with_its_gatha():
+    g = numbered(3)
+    g[5] = L("पद 3 ख ॥3॥ (युग्मम्)")
+    out = gathas([L("स्तवन", "heading")] + g)
+    assert [x.no for x in out] == ["1", "2", "3"] and out[2].full == "पद 3 क,\nपद 3 ख ॥3॥ (युग्मम्)"
+
+
+def test_section_title_after_the_last_number_is_not_a_gatha():
+    out = gathas([L("स्तवन", "heading")] + numbered(3) + [L("सज्झायादि संग्रह")])
+    assert [x.no for x in out] == ["1", "2", "3"] and out[2].last == "पद 3 ख ॥3॥"
+
+
+def test_last_gatha_whose_number_was_lost_is_kept():
+    out = gathas([L("स्तवन", "heading")] + numbered(3) + [L("अंत पद क,"), L("अंत पद ख ।")])
+    assert len(out) == 4 and out[3].first == "अंत पद क,"
+
+
+def test_text_layer_made_by_ocr_can_lose_numbers_so_its_empty_marks_count():
+    lines = [L("स्तवन", "heading", source="text")]
+    for i in range(1, 5):
+        t = L(f"पद {i} ख ॥{i}॥", source="text")
+        if i == 3:                                          # its number was lost
+            t = L("पद 3 ख ॥॥", source="text")
+            t.marks = [(len(t.text), None)]
+        lines += [L(f"पद {i} क,", source="text"), t]
+    for t in lines:
+        t.ocr_layer = True
+    out = gathas(lines)
+    assert [x.no for x in out] == ["1", "2", "3", "4"]
+    assert not any(t.exact for t in lines)
+
+
+# --- random pages of all the sample books (2026-12-01) ---
+def test_closing_word_after_the_last_number_is_not_a_gatha():
+    for end in ("॥ ३ ॥ इति ॥", "॥ ३ ॥ ઇતિ ॥", "॥ ३ ॥ इति पदम् ॥", "॥ ३ ॥ इति वर्द्धमान तप सज्झाय ॥"):
+        out = gathas([L("पद", "heading")] + numbered(3)[:5] + [L(f"पद 3 ख {end}")])
+        assert [x.no for x in out] == ["1", "2", "3"], end
+        assert out[2].full.startswith("पद 3 क,"), end
+
+
+def test_gatha_starting_with_iti_is_kept():
+    g = numbered(2)
+    g[1] = L("पद 1 ख ॥1॥ इति भीति ने रोग शोक, सवि दूर पणासे")
+    g[2] = L("भोग संजोग सुबुद्धिता ॥2॥")
+    out = gathas([L("पद", "heading")] + g[:3])
+    assert len(out) == 2 and out[1].first.startswith("इति भीति")

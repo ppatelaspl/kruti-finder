@@ -82,7 +82,7 @@ def test_full_width_line_keeps_single_column():
 
 def test_cache_ignores_torn_last_line(tmp_path):
     p = tmp_path / "c.jsonl"
-    rows = [{"page": n, "source": "text", "confidence": 100.0, "width": 600, "height": 800,
+    rows = [{"page": n, "v": 4, "source": "text", "confidence": 100.0, "width": 600, "height": 800,
              "lines": [{"text": "क", "x0": 1, "y0": 2, "x1": 3, "y1": 4, "conf": 100,
                         "block": 0, "par": 0}]} for n in (1, 2)]
     p.write_text("\n".join(json.dumps(r) for r in rows) + '\n{"page": 3, "sou', encoding="utf-8")
@@ -197,3 +197,107 @@ def test_landscape_page_with_text_across_the_middle_is_not_split(tmp_path):
     cfg = gatha_config({"layout_cache_dir": str(tmp_path / "c"), "min_indic_ratio": 0.0, "min_text_chars": 1})
     p = read_layout(str(pdf), cfg)[0]
     assert p.width == 792 and len(p.lines) == 6
+
+
+# --- pages printed in one script are read again with that script's model alone ---
+def _ocr_with(monkeypatch, by_lang):
+    """OCR one blank page; by_lang: {lang: (line texts, confidence)}. Returns (page, langs used)."""
+    import io
+    import pytesseract
+    from PIL import Image
+    from kruti.gatha_lines import gatha_config
+    from kruti.layout import _ocr
+    used = []
+
+    def fake(im, lang=None, **k):
+        used.append(lang)
+        texts, conf = by_lang[lang]
+        return _tess([(t, 100, 100 + 60 * i, 400, 30, conf, 1, 1, i + 1) for i, t in enumerate(texts)])
+    monkeypatch.setattr(pytesseract, "image_to_data", fake)
+    buf = io.BytesIO()
+    Image.new("L", (600, 800), 255).save(buf, "PNG")
+    return _ocr(buf.getvalue(), 1, 432, 576, gatha_config({"ocr_dpi": 100})), used
+
+
+ALL = "hin+guj+san"
+
+
+def test_hindi_page_is_read_again_without_gujarati(monkeypatch):
+    p, used = _ocr_with(monkeypatch, {
+        ALL: (["इष्ट જાત तु पुत्र अमारै", "रयण करंड समान अनुपम"], 84),
+        "hin": (["इष्ट कांत तु पुत्र अमारै", "रयण करंड समान अनुपम"], 88)})
+    assert used == [ALL, "hin"]
+    assert p.lines[0].text == "इष्ट જાત तु पुत्र अमारै"          # the rules keep this reading
+    assert p.lines[0].alt == "इष्ट कांत तु पुत्र अमारै"          # the Excel shows this one
+    assert p.lines[1].alt == "रयण करंड समान अनुपम" and p.confidence == 84
+
+
+def test_page_with_lines_in_both_scripts_keeps_the_combined_reading(monkeypatch):
+    p, used = _ocr_with(monkeypatch, {
+        ALL: (["नमो अरिहंताणं नमो सिद्धाणं नमो आयरियाणं", "મનડું મોહ્યું પ્રભુ તારા દર્શનમાં"], 84)})
+    assert used == [ALL] and [ln.alt for ln in p.lines] == ["", ""]
+
+
+def test_page_without_stray_letters_is_read_once(monkeypatch):
+    _, used = _ocr_with(monkeypatch, {ALL: (["रयण करंड समान अनुपम"], 90)})
+    assert used == [ALL]
+
+
+def test_joined_row_keeps_its_second_reading():
+    a = Line("पहलो ભાગ,", 50, 100, 250, 120, 90, alt="पहलो भाग,")
+    b = Line("बीजो भाग ॥1॥", 300, 102, 500, 121, 80)
+    assert order_lines([a, b], width=600)[0].alt == "पहलो भाग, बीजो भाग ॥1॥"
+
+
+def test_worse_single_script_reading_is_not_used(monkeypatch):
+    p, _ = _ocr_with(monkeypatch, {ALL: (["रयण करंड समान અનુ"], 90), "hin": (["रय"], 40)})
+    assert p.lines[0].alt == ""
+
+
+def test_highlights_are_not_drawn_into_the_page_image(tmp_path, monkeypatch):
+    import io
+    import pymupdf
+    import kruti.layout as layout
+    from PIL import Image
+    from kruti.gatha_lines import gatha_config
+    pdf = tmp_path / "marked.pdf"
+    doc = pymupdf.open()
+    pg = doc.new_page()
+    pg.draw_rect(pymupdf.Rect(300, 300, 310, 310))
+    pg.add_highlight_annot(pymupdf.Rect(50, 50, 200, 100))
+    doc.save(pdf)
+    seen = []
+
+    def fake(png, no, w, h, cfg):
+        seen.append(Image.open(io.BytesIO(png)).convert("RGB").getpixel((200, 150)))
+        return layout.PageLayout(no, "ocr", 90, w, h, [])
+    monkeypatch.setattr(layout, "_ocr", fake)
+    layout.read_layout(str(pdf), gatha_config({"layout_cache_dir": str(tmp_path / "c"),
+                                              "force_ocr": True, "ocr_dpi": 144}))
+    assert seen == [(255, 255, 255)]
+
+
+def test_pages_read_before_the_single_script_pass_are_read_again(tmp_path):
+    p = tmp_path / "c.jsonl"
+    row = {"source": "ocr", "confidence": 80.0, "width": 400, "height": 600, "lines": []}
+    rows = [dict(row, page=1, v=2), dict(row, page=2, v=3), dict(row, page=3, v=4, source="text"),
+            dict(row, page=4, v=3, source="text")]           # read before OCR layers were told apart
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    assert sorted(_read_cache(str(p), page_count=5)) == [2, 3]
+
+
+def test_single_script_reading_may_score_a_little_lower(monkeypatch):
+    """Page 4 of the customer's book: 85.3 combined, 81.5 Hindi alone - and Hindi is right."""
+    p, _ = _ocr_with(monkeypatch, {ALL: (["सार संभाल જરે सुविशेष"], 85.3),
+                                   "hin": (["सार संभाल करै सुविशेष"], 81.5)})
+    assert p.lines[0].alt == "सार संभाल करै सुविशेष"
+
+
+def test_text_layer_made_by_ocr_software_is_told_apart():
+    from kruti.layout import is_ocr_layer
+
+    def d(*fonts):
+        return {"blocks": [{"type": 0, "lines": [{"bbox": (0, 0, 9, 9), "spans": [
+            {"text": "नमो अरिहंताणं", "font": f} for f in fonts]}]}]}
+    assert is_ocr_layer(d("GlyphLessFont")) and is_ocr_layer(d("ABCDEF+GlyphLessFont", "GlyphLessFont"))
+    assert not is_ocr_layer(d("Mangal")) and not is_ocr_layer(d("Mangal", "Mangal", "GlyphLessFont"))
