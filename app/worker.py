@@ -3,7 +3,7 @@ throttled progress signals, so it stays responsive with hundreds of books."""
 import logging
 import traceback
 
-from PySide6.QtCore import QObject, Signal
+from .qt import QObject, Signal
 
 from kruti.pipeline import Cancelled, Controller, run
 

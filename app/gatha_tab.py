@@ -4,9 +4,8 @@ import shutil
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QStandardPaths, QThread, Signal
-from PySide6.QtWidgets import (
-    QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+from .qt import (
+    QStandardPaths, QThread, Signal, QFileDialog, QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox, QVBoxLayout, QWidget)
 
 from kruti.gatha_lines import gatha_config

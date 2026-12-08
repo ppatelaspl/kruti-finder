@@ -4,7 +4,7 @@ Download the installer for your computer from the project's GitHub **Releases** 
 
 | Computer | File | Requirements |
 |---|---|---|
-| Windows 10 / 11 (64-bit) | `KrutiFinder-Setup-x.y.z.exe` | No admin rights needed |
+| Windows 10 / 11, Windows 8.1, Windows Server 2012 R2 or newer (64-bit) | `KrutiFinder-Setup-x.y.z.exe` | No admin rights needed |
 | Mac with Apple chip (M1–M4) | `KrutiFinder-x.y.z-mac-apple-silicon.dmg` | macOS 11 Big Sur or newer |
 | Ubuntu 20.04+ / Linux Mint 20+ / LMDE 6+ / Debian 11+ | `kruti-finder_x.y.z_amd64.deb` | Internet during install (for OCR package) |
 
@@ -18,6 +18,13 @@ The app is **not code-signed** (internal use), so each system shows a one-time w
 2. If Windows shows **"Windows protected your PC"**, click **More info** → **Run anyway**.
 3. Follow the installer. It installs for your user only; no administrator password is needed.
 4. Start **Kruti Finder** from the Start menu or the desktop shortcut.
+
+### Windows Server (Remote Desktop / thin clients, many users)
+
+1. Log in to the server as an **administrator** and run the installer.
+2. When asked, choose **Install for all users**. It installs to `C:\Program Files\Kruti Finder` and adds the Start menu shortcut for every user.
+3. Each user gets their own settings, saved OCR results and output folder (`Documents\Kruti Finder`), so users don't see each other's runs.
+4. OCR uses the server's processor cores. When several users run large books at the same time, each run is slower; lower **Parallel OCR jobs** in the app if the server gets busy.
 
 ## Mac (Apple chip)
 

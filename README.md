@@ -10,7 +10,7 @@ The same Kruti in several books, places or scripts shares one **Group ID**.
 
 ## Desktop app
 
-Kruti Finder is a desktop app for **Windows 10/11, macOS (Apple silicon) and Ubuntu / Linux Mint / Debian**, with OCR built in.
+Kruti Finder is a desktop app for **Windows 10/11 and Windows Server 2012 R2 or newer (also for many users over Remote Desktop), macOS (Apple silicon) and Ubuntu / Linux Mint / Debian**, with OCR built in.
 
 - **Installing:** see [INSTALL.md](INSTALL.md).
 - **Building the installers:** see [BUILD.md](BUILD.md). GitHub builds all three automatically.

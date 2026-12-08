@@ -8,12 +8,15 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+try:
+    from app.qt import QtWidgets
+except ImportError:
+    pytest.skip("no Qt binding installed", allow_module_level=True)
 
 
 @pytest.fixture(scope="module")
 def window():
-    from PySide6.QtCore import QCoreApplication
+    from app.qt import QCoreApplication
 
     QCoreApplication.setOrganizationName("Aspire Softserv Test")
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])

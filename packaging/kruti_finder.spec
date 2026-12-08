@@ -16,21 +16,37 @@ if (ROOT / "vendor" / "tessdata_fast").exists():          # Linux: for Tesseract
 if (ROOT / "vendor" / "tesseract").exists():
     datas.append((str(ROOT / "vendor" / "tesseract"), "tesseract"))
 
+binaries = []
+if sys.platform == "win32":
+    # Ship the Universal C Runtime inside the app (Microsoft's "app-local" deployment):
+    # Windows 8.1 / Server 2012 R2 only has it with update KB2999226. Windows 10/11
+    # always use their own copy and ignore these.
+    import glob
+    ucrt = sorted(glob.glob(r"C:\Program Files (x86)\Windows Kits\10\Redist\*\ucrt\DLLs\x64")
+                  + glob.glob(r"C:\Program Files (x86)\Windows Kits\10\Redist\ucrt\DLLs\x64"))
+    if not ucrt:
+        raise SystemExit("Windows 10 SDK UCRT redistributable not found (Redist\\ucrt\\DLLs\\x64)")
+    binaries += [(f, ".") for f in glob.glob(ucrt[-1] + r"\*.dll")]
+
+# Windows uses PySide2 (Qt 5.15, runs on Server 2012 R2); macOS/Linux use PySide6. See app/qt.py.
+_QT_UNUSED = ["QtWebEngineCore", "QtWebEngineWidgets", "Qt3DCore", "QtQuick", "QtQml",
+              "QtMultimedia", "QtCharts", "QtDataVisualization", "QtPdf", "QtNetwork"]
+
 a = Analysis(
     [str(ROOT / "app" / "main.py")],
     pathex=[str(ROOT)],
+    binaries=binaries,
     datas=datas,
     hiddenimports=["kruti.selftest"],
     excludes=["tkinter", "pandas", "numpy", "matplotlib", "scipy", "IPython",
-              "fontTools", "lxml", "chardet", "charset_normalizer", "yaml",
-              "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.Qt3DCore",
-              "PySide6.QtQuick", "PySide6.QtQml", "PySide6.QtMultimedia", "PySide6.QtCharts",
-              "PySide6.QtDataVisualization", "PySide6.QtPdf", "PySide6.QtNetwork"],
+              "fontTools", "lxml", "chardet", "charset_normalizer", "yaml"]
+             + [f"{b}.{m}" for b in ("PySide6", "PySide2") for m in _QT_UNUSED]
+             + (["PySide6"] if sys.platform == "win32" else ["PySide2"]),
     noarchive=False,
 )
 # Qt pulls in modules the app never uses (QML/Quick, PDF, virtual keyboard) through
 # plugins; bundled GTK libraries on Linux clash with the system's. Drop them.
-_DROP = re.compile(r"(Qt6?(Quick|Qml|Pdf|VirtualKeyboard|Network|Svg)|qtvirtualkeyboard|"
+_DROP = re.compile(r"(Qt[56]?(Quick|Qml|Pdf|VirtualKeyboard|Network|Svg)|qtvirtualkeyboard|"
                    r"platforminputcontexts|imageformats[/\\]libqpdf|imageformats[/\\]qpdf|"
                    r"platformthemes[/\\]libqgtk3|libgtk-3|libgdk-3|libatk|__mypyc)", re.I)
 a.binaries = [b for b in a.binaries if not _DROP.search(b[0])]
