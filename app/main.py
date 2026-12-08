@@ -12,18 +12,19 @@ if sys.stderr is None:
 if not getattr(sys, "frozen", False):          # running from source
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.qt import (QApplication, QFontDatabase, QIcon,  # noqa: E402
-                    exec_app, prepare_qt5)
-
-from app.style import QSS                        # noqa: E402
-from app.window import MainWindow                # noqa: E402
-from kruti.ocr_setup import resource_dir        # noqa: E402
-
 
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "--selftest":
+        # Before any Qt import: if Qt cannot load, the self-test reports why in its JSON
+        # instead of the windowed app stopping at an error dialog.
         from kruti.selftest import run_selftest
         sys.exit(run_selftest(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))
+
+    from app.qt import QApplication, QFontDatabase, QIcon, exec_app, prepare_qt5
+    from app.style import QSS
+    from app.window import MainWindow
+    from kruti.ocr_setup import resource_dir
+
     prepare_qt5()
     app = QApplication(sys.argv)
     app.setApplicationName("Kruti Finder")
