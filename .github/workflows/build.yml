@@ -61,6 +61,10 @@ jobs:
         if: matrix.name == 'windows'
         shell: pwsh
         run: |
+          # nothing inside the app may need a newer Windows than 8.1 / Server 2012 R2,
+          # and every DLL it links to must be bundled or part of Windows
+          python packaging/windows/check_win81.py dist\KrutiFinder
+          $scanOk = $LASTEXITCODE -eq 0          # run the self-test anyway: both outputs help
           $p = Start-Process -FilePath "dist\KrutiFinder\KrutiFinder.exe" -ArgumentList "--selftest","selftest.json","packaging\selftest_devanagari.png" -PassThru
           if (-not $p.WaitForExit(300000)) {
             # a hang means an error dialog is open: photograph the screen, then stop
@@ -75,8 +79,7 @@ jobs:
           }
           Get-Content selftest.json
           if ($p.ExitCode -ne 0) { throw "self-test failed" }
-          # nothing inside the app may need a newer Windows than 8.1 / Server 2012 R2
-          python packaging/windows/check_win81.py dist\KrutiFinder
+          if (-not $scanOk) { throw "Windows 8.1 / Server 2012 R2 check failed (see above)" }
       - name: Self-test (macOS)
         if: matrix.name == 'macos'
         run: |

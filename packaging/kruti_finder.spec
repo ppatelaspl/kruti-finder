@@ -46,7 +46,8 @@ a = Analysis(
 )
 # Qt pulls in modules the app never uses (QML/Quick, PDF, virtual keyboard) through
 # plugins; bundled GTK libraries on Linux clash with the system's. Drop them.
-_DROP = re.compile(r"(Qt[56]?(Quick|Qml|Pdf|VirtualKeyboard|Network|Svg)|qtvirtualkeyboard|"
+# Qt 5 (Windows) keeps Qt5Qml/Qt5Network: PySide2's own pyside2.abi3.dll links to them.
+_DROP = re.compile(r"(Qt6?(Quick|Qml|Pdf|VirtualKeyboard|Network|Svg)|qtvirtualkeyboard|"
                    r"platforminputcontexts|imageformats[/\\]libqpdf|imageformats[/\\]qpdf|"
                    r"platformthemes[/\\]libqgtk3|libgtk-3|libgdk-3|libatk|__mypyc)", re.I)
 a.binaries = [b for b in a.binaries if not _DROP.search(b[0])]
