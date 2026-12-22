@@ -268,13 +268,103 @@ def test_highlights_are_not_drawn_into_the_page_image(tmp_path, monkeypatch):
     doc.save(pdf)
     seen = []
 
-    def fake(png, no, w, h, cfg):
+    def fake(png, no, w, h, cfg, dpi=None):
         seen.append(Image.open(io.BytesIO(png)).convert("RGB").getpixel((200, 150)))
         return layout.PageLayout(no, "ocr", 90, w, h, [])
     monkeypatch.setattr(layout, "_ocr", fake)
     layout.read_layout(str(pdf), gatha_config({"layout_cache_dir": str(tmp_path / "c"),
                                               "force_ocr": True, "ocr_dpi": 144}))
     assert seen == [(255, 255, 255)]
+
+
+
+def _huge_page_pdf(path):
+    """A 61-inch page, like a scan saved with the wrong page size: at 300 dpi it is
+    336 million pixels, which MuPDF refused ("Overly large image")."""
+    import pymupdf
+    doc = pymupdf.open()
+    pg = doc.new_page(width=4400, height=4400)
+    pg.draw_rect(pymupdf.Rect(100, 100, 4300, 4300))      # something to OCR
+    doc.save(path)
+
+
+def test_huge_page_is_rendered_small_enough_to_ocr_feature_2(tmp_path, monkeypatch):
+    import io
+    import kruti.layout as layout
+    from PIL import Image
+    from kruti.extract import MAX_OCR_PIXELS
+    from kruti.gatha_lines import gatha_config
+    pdf = tmp_path / "huge.pdf"
+    _huge_page_pdf(pdf)
+    seen = []
+
+    def fake(png, no, w, h, cfg, dpi=None):
+        seen.append((Image.open(io.BytesIO(png)).size, dpi))
+        return layout.PageLayout(no, "ocr", 90, w, h, [])
+    monkeypatch.setattr(layout, "_ocr", fake)
+    pages = layout.read_layout(str(pdf), gatha_config({"layout_cache_dir": str(tmp_path / "c"),
+                                                       "force_ocr": True}))
+    (wpx, hpx), dpi = seen[0]
+    assert pages[0].source == "ocr" and wpx * hpx <= MAX_OCR_PIXELS and dpi < 300
+    assert abs(wpx - 4400 * dpi / 72) <= 1          # positions are scaled back with this dpi
+
+
+def test_huge_page_is_rendered_small_enough_to_ocr_feature_1(tmp_path, monkeypatch):
+    import io
+    import kruti.extract as extract
+    from PIL import Image
+    from kruti.config import merged
+    pdf = tmp_path / "huge.pdf"
+    _huge_page_pdf(pdf)
+    seen = []
+
+    def fake(png, no, cfg):
+        seen.append(Image.open(io.BytesIO(png)).size)
+        return extract.PageText(no, "ocr", 90, "x")
+    monkeypatch.setattr(extract, "_ocr_png", fake)
+    cfg = merged({"cache_dir": str(tmp_path / "c"), "force_ocr": True})
+    pages = extract.extract_book(str(pdf), cfg)
+    assert pages[0].text == "x" and seen[0][0] * seen[0][1] <= extract.MAX_OCR_PIXELS
+
+
+def _page(w, h, image=None):
+    """A page w x h points, optionally covered by a scan of image=(px wide, px high)."""
+    import pymupdf
+
+    class Page:
+        rect = pymupdf.Rect(0, 0, w, h)
+
+        def get_image_info(self):
+            return [{"bbox": (0, 0, w, h), "width": image[0], "height": image[1]}] if image else []
+    return Page()
+
+
+def test_every_page_that_fits_keeps_the_chosen_dpi():
+    from kruti.extract import ocr_dpi_for
+    assert ocr_dpi_for(_page(595, 842), {"ocr_dpi": 300}) == 300           # A4
+    assert ocr_dpi_for(_page(1191, 1684), {"ocr_dpi": 600}) == 600         # A2 at 600 dpi
+    assert ocr_dpi_for(_page(2600, 2600), {"ocr_dpi": 300}) == 300         # 36 inches square
+
+
+def test_huge_page_is_read_at_its_scan_resolution():
+    from kruti.extract import MAX_OCR_PIXELS, ocr_dpi_for
+    # 61 inches wide with a 12222-pixel scan: 200 dpi, exactly the scan's pixels
+    assert round(ocr_dpi_for(_page(4400, 4400, image=(12222, 12222)), {"ocr_dpi": 300})) == 200
+    # a scan is not blown up further: Tesseract reads blown-up letters worse
+    assert ocr_dpi_for(_page(4400, 4400, image=(3000, 3000)), {"ocr_dpi": 300}) == 3000 / (4400 / 72)
+    # a low-resolution scan is drawn 2x, as 300 dpi does to a 150-dpi scan
+    assert ocr_dpi_for(_page(4400, 4400, image=(1000, 1000)), {"ocr_dpi": 300}) == 2000 / (4400 / 72)
+    # more detail than can be OCR'd at once: as much as fits
+    dpi = ocr_dpi_for(_page(4400, 4400, image=(18000, 18000)), {"ocr_dpi": 300})
+    assert 200 < dpi < 300 and (dpi * 4400 / 72) ** 2 <= MAX_OCR_PIXELS
+    # not a scan (print drawn on the page): enough pixels for small print
+    assert round(ocr_dpi_for(_page(4400, 4400), {"ocr_dpi": 300})) == 103
+
+
+def test_very_long_page_stays_under_tesseract_side_limit():
+    from kruti.extract import MAX_OCR_SIDE, ocr_dpi_for
+    dpi = ocr_dpi_for(_page(600, 9000), {"ocr_dpi": 300})                  # a 125-inch scroll
+    assert dpi * 9000 / 72 <= MAX_OCR_SIDE
 
 
 def test_pages_read_before_the_single_script_pass_are_read_again(tmp_path):

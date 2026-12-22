@@ -21,6 +21,21 @@ log = logging.getLogger(__name__)
 CACHE_VERSION = 3
 _USER_OMP_LIMIT = os.environ.get("OMP_THREAD_LIMIT")
 
+# A page rendered at ocr_dpi can be too big to OCR when the PDF declares a huge page (a
+# scan saved with the wrong size, or a poster): a 61-inch page at 300 dpi is 337 million
+# pixels, which MuPDF refuses ("Overly large image") and Pillow rejects as a decompression
+# bomb. Every page that fits these limits is rendered exactly as before. A page that does
+# not is rendered at its scan's own resolution: exactly the pixels the scanner captured,
+# as if the page had its true size (drawing it bigger blows the letters up, and Tesseract
+# reads blown-up letters worse). A low-resolution scan is drawn at twice its resolution,
+# as 300 dpi does to a 150-dpi scan of a normal-size page. Tested on 600, 300 and 150 dpi
+# sample books: the text read differs from the normal-size page no more than reading
+# that page at 290 instead of 300 dpi does.
+MAX_OCR_PIXELS = 170_000_000    # under Pillow's 178,956,970 limit; A4 at 300 dpi is 8.7 million
+MAX_OCR_SIDE = 32_767           # Tesseract refuses a wider or taller image
+BIG_PAGE_PIXELS = 40_000_000    # a huge page that is not a scan (vector print) gets this many
+LOW_RES_SCAN_SIDE = 1_400       # a scan whose shorter side has fewer pixels is drawn 2x
+
 
 @dataclass
 class PageText:
@@ -105,6 +120,50 @@ def _ocr_google_vision(png_bytes: bytes, cfg) -> tuple:
 
 
 _ENGINES = {"tesseract": _ocr_tesseract, "google_vision": _ocr_google_vision}
+
+
+def _scan_dpi(page) -> float:
+    """dpi that draws the page's main scan with its own pixels (twice that for a
+    low-resolution scan), or 0 when no image covers most of the page."""
+    area = page.rect.width * page.rect.height
+    best, best_area = 0.0, 0.0
+    for im in page.get_image_info():
+        x0, y0, x1, y1 = im["bbox"]
+        a = (x1 - x0) * (y1 - y0)
+        if a > best_area and x1 > x0 and y1 > y0:
+            best_area = a
+            best = max(im["width"] / ((x1 - x0) / 72), im["height"] / ((y1 - y0) / 72))
+            if min(im["width"], im["height"]) < LOW_RES_SCAN_SIDE:
+                best *= 2
+    return best if best_area >= 0.5 * area else 0.0
+
+
+def ocr_dpi_for(page, cfg) -> float:
+    """cfg's ocr_dpi, unless the page would then be too big to OCR. Such a page is drawn
+    at its scan's resolution (see _scan_dpi; BIG_PAGE_PIXELS when it is not a scan),
+    within MAX_OCR_PIXELS and MAX_OCR_SIDE. Not rounded: drawing a scan even a little
+    bigger or smaller than its own pixels changes what Tesseract reads."""
+    dpi = int(cfg["ocr_dpi"])
+    w, h = page.rect.width / 72, page.rect.height / 72          # inches
+    if w <= 0 or h <= 0:
+        return dpi
+    fits = min((MAX_OCR_PIXELS / (w * h)) ** 0.5, MAX_OCR_SIDE / max(w, h))
+    if dpi <= fits:
+        return dpi
+    scan = _scan_dpi(page) or (BIG_PAGE_PIXELS / (w * h)) ** 0.5
+    return max(1.0, min(dpi, fits * 0.999, scan))
+
+
+def render_for_ocr(page, cfg, **kw) -> tuple:
+    """(png bytes, dpi used) of one page, ready for OCR. A page of more than
+    BIG_PAGE_PIXELS is drawn in grey to save memory: Tesseract turns it grey anyway."""
+    dpi = ocr_dpi_for(page, cfg)
+    if dpi == int(cfg["ocr_dpi"]):                       # every page that fits: as always
+        return page.get_pixmap(dpi=int(dpi), **kw).tobytes("png"), dpi
+    zoom = pymupdf.Matrix(dpi / 72, dpi / 72)
+    if page.rect.width * page.rect.height * (dpi / 72) ** 2 > BIG_PAGE_PIXELS:
+        kw.setdefault("colorspace", pymupdf.csGRAY)
+    return page.get_pixmap(matrix=zoom, **kw).tobytes("png"), dpi
 
 
 def _ocr_png(png: bytes, page_no: int, cfg) -> PageText:
@@ -196,7 +255,12 @@ def extract_book(pdf_path: str, cfg, on_page=None, checkpoint=None, on_text=None
                     elif not text.strip() and not page.get_images() and not page.get_drawings():
                         record(PageText(i + 1, "text", 100.0, ""))   # truly blank page
                     else:
-                        png = page.get_pixmap(dpi=cfg["ocr_dpi"]).tobytes("png")
+                        try:
+                            png, _ = render_for_ocr(page, cfg)
+                        except Exception as e:  # noqa: BLE001 - one bad page must not stop a book
+                            log.warning("OCR failed on page %d: %s", i + 1, e)
+                            record(PageText(i + 1, "ocr", 0.0, ""))
+                            continue
                         pending.append(pool.submit(_ocr_png, png, i + 1, cfg))
                     # keep only a few rendered pages in memory
                     while pending and (pending[0].done() or len(pending) >= workers * 2):

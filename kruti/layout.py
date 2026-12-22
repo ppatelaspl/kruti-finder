@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass, field
 
 import pymupdf
 
-from .extract import _share_cores, _text_layer_is_usable
+from .extract import _share_cores, _text_layer_is_usable, render_for_ocr
 from .legacy_font import legacy_lines
 
 log = logging.getLogger(__name__)
@@ -343,9 +343,11 @@ def _add_second_reading(lines: list, second: list) -> None:
             ln.alt = same[0].text
 
 
-def _ocr(png: bytes, page_no: int, width: float, height: float, cfg) -> PageLayout:
+def _ocr(png: bytes, page_no: int, width: float, height: float, cfg,
+         dpi: float = None) -> PageLayout:
+    """dpi: what the page was rendered at, when not cfg's ocr_dpi (see render_for_ocr)."""
     from PIL import Image
-    scale = cfg["ocr_dpi"] / 72
+    scale = (dpi or cfg["ocr_dpi"]) / 72
     try:
         img = Image.open(io.BytesIO(png))
         gx = _ink_gutter(img)
@@ -425,9 +427,13 @@ def read_layout(pdf_path: str, cfg, on_page=None, checkpoint=None, only=None) ->
                     elif not text.strip() and not page.get_images() and not page.get_drawings():
                         record(PageLayout(i + 1, "text", 100.0, w, h, []))
                     else:
-                        png = page.get_pixmap(dpi=cfg["ocr_dpi"],
-                                              annots=False).tobytes("png")   # no reviewer highlights
-                        pending.append(pool.submit(_ocr, png, i + 1, w, h, cfg))
+                        try:
+                            png, dpi = render_for_ocr(page, cfg, annots=False)  # no reviewer highlights
+                        except Exception as e:  # noqa: BLE001 - one bad page must not stop a book
+                            log.warning("OCR failed on page %d: %s", i + 1, e)
+                            record(PageLayout(i + 1, "failed", 0.0, w, h, []))
+                            continue
+                        pending.append(pool.submit(_ocr, png, i + 1, w, h, cfg, dpi))
                     while pending and (pending[0].done() or len(pending) >= workers * 2):
                         record(pending.popleft().result())
                 while pending:
